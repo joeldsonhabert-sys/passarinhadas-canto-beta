@@ -36,6 +36,13 @@
   let audioCtx = null, stream = null, workletNode = null, scriptNode = null;
   let ring = null, ringRate = SR, written = 0, nextEnd = 0, startedAt = 0;
   let pooler = null, lastDetections = [];
+  /* Adições feitas sem sair do identificador (pedido de Joeldson,
+     2026-12-18): a ave entra direto na passarinhada selecionada e a
+     escuta continua. Toque repetido na mesma espécie incrementa a
+     quantidade em vez de duplicar a linha. */
+  let addedSession = [];   // {nome, pct, tripId, index, tipo:'add'|'inc', criouTrip}
+  let sessionTripId = null; // saída pessoal criada nesta abertura do modal
+  let lastConfirm = '';
 
   /* ---------------- pacote: download único + Cache Storage -------------- */
   const cacheUrl = f => MODEL_BASE + f.path + '?v=' + f.sha256.slice(0, 12);
@@ -330,7 +337,9 @@
         (mun && !d.noMunicipio ? '<div class="sub">Fora da lista de ' + esc(mun) + ' — confira com cuidado.</div>' : '') +
         (podeSer ? '<div class="sub">Pode ser também: ' + esc(podeSer) + ' (sem classe própria no modelo).</div>' : '') +
         '<div class="acts"><button type="button" data-n="' + esc(nome) + '" data-p="' + pct +
-        '" onclick="cantoUsar(this.dataset.n,this.dataset.p)">Registrar esta ave</button></div></div>';
+        '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p)">' +
+        (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar sem sair') +
+        '</button></div></div>';
     }).join('');
     if (!visiveis.length) {
       html += '<p class="sub">Nada da lista de ' + esc(mun || 'Roraima') +
@@ -346,16 +355,140 @@
     box.innerHTML = html;
   }
 
-  window.cantoUsar = function (nome, pct) {
-    stopListening();
-    closeCanto();
-    if (typeof tab === 'function') tab('li');
-    const sp = $('q-sp');
-    if (sp) { sp.value = nome; sp.focus(); }
-    const note = $('q-note');
-    if (note && !note.value) {
-      note.value = 'Identificado pelo canto (beta), confiança ' + pct + '% — confirmar em campo.';
+  /* Passarinhada de destino: a selecionada no registro rápido; se for
+     "criar nova", cria uma saída pessoal (data/hora/local do formulário
+     se preenchidos, senão hoje/agora) e reusa a mesma nas próximas
+     adições desta abertura do modal. */
+  function resolveTrip() {
+    const sel = $('q-trip');
+    const selected = sel ? sel.value : '__new__';
+    if (selected && selected !== '__new__') {
+      const t = trips.find(x => x.id === selected);
+      if (t) return { trip: t, criou: false };
     }
+    if (sessionTripId) {
+      const t = trips.find(x => x.id === sessionTripId);
+      if (t) return { trip: t, criou: false };
+      sessionTripId = null;
+    }
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0') + ':' +
+      String(now.getMinutes()).padStart(2, '0');
+    const trip = {
+      id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      tipo: 'Pessoal',
+      data: ($('q-date') && $('q-date').value) || hoje(),
+      hora: ($('q-time') && $('q-time').value) || hh,
+      cliente: '', tel: '', pessoas: 1,
+      local: ($('q-local') && $('q-local').value.trim()) || 'Local não informado',
+      lat: '', lon: '', mun: cfg.mun, uf: cfg.uf,
+      alvos: '', status: 'Concluída', notas: '', obs: [],
+    };
+    trips.unshift(trip);
+    sessionTripId = trip.id;
+    return { trip, criou: true };
+  }
+
+  function renderAdded() {
+    const box = $('canto-added');
+    if (!box) return;
+    if (!addedSession.length && !lastConfirm) { box.innerHTML = ''; return; }
+    let html = '';
+    if (lastConfirm) {
+      html += '<div class="soft-alert" role="status">' + esc(lastConfirm) + '</div>';
+    }
+    if (addedSession.length) {
+      html += '<p class="sub" style="margin-top:8px">Adicionadas nesta sessão (' +
+        addedSession.length + '): ' +
+        addedSession.map(a => esc(a.nome) + (a.tipo === 'inc' ? ' (+1)' : '')).join(', ') +
+        '</p><div class="acts"><button type="button" onclick="cantoDesfazer()">↩ Desfazer a última</button></div>';
+    }
+    box.innerHTML = html;
+  }
+
+  /* Adiciona sem fechar o modal e sem parar de ouvir. */
+  window.cantoAdicionar = function (nome, pct) {
+    try {
+      const { trip, criou } = resolveTrip();
+      trip.obs = trip.obs || [];
+      const note = 'Identificado pelo canto (beta), confiança ' + pct + '% — confirmar em campo.';
+      const existing = trip.obs.findIndex(o => o.sp === nome);
+      let entry;
+      if (existing >= 0) {
+        trip.obs[existing].n = (parseInt(trip.obs[existing].n, 10) || 1) + 1;
+        entry = { nome, pct, tripId: trip.id, index: existing, tipo: 'inc', criouTrip: criou };
+        lastConfirm = '✓ ' + nome + ' já estava na lista — quantidade agora ' + trip.obs[existing].n + '.';
+      } else {
+        const cat = typeof findSpecies === 'function' ? findSpecies(nome) : null;
+        trip.obs.push({ sp: nome, scientific: cat ? cat.sci : '', n: 1, foto: false,
+          photoId: '', lat: '', lon: '', nt: note });
+        entry = { nome, pct, tripId: trip.id, index: trip.obs.length - 1, tipo: 'add', criouTrip: criou };
+        lastConfirm = '✓ ' + nome + ' adicionado' +
+          (criou ? ' em uma nova saída pessoal.' : ' à passarinhada selecionada.');
+      }
+      if (!sv('bd_trips', trips)) {
+        // desfaz em memória o que não salvou
+        if (entry.tipo === 'inc') trip.obs[entry.index].n -= 1;
+        else trip.obs.splice(entry.index, 1);
+        if (criou) { trips.splice(trips.indexOf(trip), 1); sessionTripId = null; }
+        lastConfirm = 'Não consegui salvar. Libere espaço no navegador ou exporte um backup.';
+        renderAdded();
+        return;
+      }
+      addedSession.push(entry);
+      if (typeof render === 'function') render();
+      const sel = $('q-trip');
+      if (sel && sel.value !== trip.id) {
+        sel.value = trip.id;
+        if (typeof quickTripChange === 'function') quickTripChange();
+      }
+      renderAdded();
+      renderSuggestions();
+    } catch (err) {
+      lastConfirm = 'Não consegui adicionar: ' + ((err && err.message) || err);
+      renderAdded();
+    }
+  };
+  window.cantoUsar = window.cantoAdicionar; // compatibilidade
+
+  window.cantoDesfazer = function () {
+    const entry = addedSession[addedSession.length - 1];
+    if (!entry) return;
+    const trip = trips.find(x => x.id === entry.tripId);
+    if (trip && trip.obs) {
+      if (entry.tipo === 'inc') {
+        const o = trip.obs[entry.index];
+        if (o && o.sp === entry.nome) {
+          o.n = (parseInt(o.n, 10) || 1) - 1;
+          if (o.n < 1) trip.obs.splice(entry.index, 1);
+        }
+      } else {
+        let i = entry.index;
+        if (!trip.obs[i] || trip.obs[i].sp !== entry.nome) {
+          i = trip.obs.map(o => o.sp).lastIndexOf(entry.nome);
+        }
+        if (i >= 0) trip.obs.splice(i, 1);
+      }
+      if (entry.criouTrip && !trip.obs.length) {
+        trips.splice(trips.indexOf(trip), 1);
+        if (sessionTripId === trip.id) sessionTripId = null;
+      }
+    }
+    if (!sv('bd_trips', trips)) {
+      lastConfirm = 'Não consegui salvar o desfazer. Libere espaço no navegador.';
+      renderAdded();
+      return;
+    }
+    addedSession.pop();
+    lastConfirm = '↩ ' + entry.nome + ' removido.';
+    if (typeof render === 'function') render();
+    const sel = $('q-trip');
+    if (sel && entry.criouTrip && !trips.some(t => t.id === entry.tripId)) {
+      sel.value = '__new__';
+      if (typeof quickTripChange === 'function') quickTripChange();
+    }
+    renderAdded();
+    renderSuggestions();
   };
 
   function showProgress(loaded, total) {
@@ -392,6 +525,7 @@
     const modal = $('canto-modal');
     if (!modal) return;
     modal.classList.remove('hide');
+    renderAdded();
     if (workerReady) { setState(state === 'listening' ? 'listening' : 'ready'); renderSuggestions(); return; }
     if (await packageCached()) {
       setState('downloading');
@@ -408,6 +542,7 @@
   }
 
   function closeCanto() {
+    sessionTripId = null;
     stopListening();
     const modal = $('canto-modal');
     if (modal) modal.classList.add('hide');

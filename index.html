@@ -306,7 +306,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </section>
 </div>
 
-<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button></footer>
+<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto2</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button></footer>
 
 <div id="lb" class="hide" onclick="closeZoom()" role="dialog" aria-label="Foto ampliada"><img id="lbi" alt=""></div>
 
@@ -339,7 +339,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 <div id="canto-modal" class="report-modal hide" role="dialog" aria-label="Identificar pelo canto (beta)">
   <div class="report-sheet">
     <h2>🎙️ Identificar pelo canto (beta)</h2>
-    <p class="sub">O celular ouve o canto e sugere as espécies mais prováveis da lista do município selecionado. É sugestão, não certeza — confirme em campo. O áudio é analisado no próprio aparelho; nada é enviado.</p>
+    <p class="sub">O celular ouve o canto e sugere as espécies mais prováveis da lista do município selecionado. É sugestão, não certeza — confirme em campo. Toque em “Adicionar sem sair” para a ave entrar direto na passarinhada selecionada e continuar ouvindo as próximas. O áudio é analisado no próprio aparelho; nada é enviado.</p>
     <div id="canto-msg" class="sub" role="status" aria-live="polite"></div>
     <div id="canto-progress-wrap" class="hide">
       <progress id="canto-progress" style="width:100%" value="0" max="100"></progress>
@@ -360,6 +360,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
       <div><label><input type="checkbox" id="canto-outside" onchange="cantoRender()"> Mostrar também fora da lista do município</label></div>
     </div>
     <div id="canto-ms" class="sub"></div>
+    <div id="canto-added"></div>
     <div id="canto-results" style="margin-top:8px"></div>
     <p class="sub" style="margin-top:12px">Identificação acústica com o modelo BirdNET+ V3.0 (Apache 2.0), da equipe BirdNET / K. Lisa Yang Center for Conservation Bioacoustics, Cornell Lab. Nomes em português da taxonomia BirdNET+ (CC BY-SA 4.0). Recurso experimental do Passarinhadas, sem endosso da equipe BirdNET.</p>
   </div>
@@ -554,7 +555,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const APP_VERSION="1.5.17-beta-canto";
+const APP_VERSION="1.5.17-beta-canto2";
 document.getElementById("app-version").textContent=APP_VERSION;
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const UFS="AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
