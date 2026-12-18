@@ -49,6 +49,86 @@
     'clibanornis rubiginosus': ['Clibanornis obscurus'],
   };
 
+  /* Fronteira Guiana (levantamento 2026-12-18, aprovado por Joeldson):
+     espécies do Rupununi/Karasabai/Lethem e da mata do Maú/Ireng que NÃO
+     estão no catálogo de RR, mas o modelo reconhece. Ganham selo próprio
+     no identificador, sem entrar no catálogo oficial. Fim-fim fica fora
+     do destaque por decisão dele (confusão com gaturamo-capim). As 8
+     últimas foram conferidas nas labels do modelo em 2026-12-18.
+     Fonte: guiana-fronteira-2026-12-18.json (Avibase GYut x catálogo). */
+  const GUIANA = {
+    'chrysuronia leucogaster': 'beija-flor-de-barriga-branca',
+    'pseudocolopteryx sclateri': 'tricolino-crestudo',
+    'gallinago undulata': 'narcejão',
+    'dendrocygna bicolor': 'marreca-caneleira',
+    'laterallus flaviventer': 'sanã-amarela',
+    'botaurus involucris': 'socó-boi-baio',
+    'himantopus mexicanus': 'pernilongo-de-costas-negras',
+    'melanerpes candidus': 'pica-pau-branco',
+    'sublegatus arenarum': 'guaracava-modesta-do-norte',
+    'icterus icterus': 'corrupião-venezuelano',
+    'quiscalus lugubris': 'graúna-caribenha',
+    'spiza americana': 'dickcissel',
+    'anhima cornuta': 'anhuma',
+    'crypturellus brevirostris': 'inhambu-ferrugíneo',
+    'geotrygon violacea': 'juriti-vermelha',
+    'phaethornis longuemareus': 'rabo-branco-pequeno',
+    'anthracothorax viridigula': 'beija-flor-de-veste-verde',
+    'avocettula recurvirostris': 'beija-flor-de-bico-virado',
+    'aramides axillaris': 'saracura-de-pescoço-ruivo',
+    'accipiter poliogaster': 'gavião-pombo-pequeno',
+    'astur bicolor': 'gavião-bombachinha-grande',
+    'veniliornis sanguineus': 'pica-pau-sanguíneo',
+    'touit batavicus': 'periquito-de-asa-azul',
+    'forpus modestus': 'periquito-de-bico-escuro',
+    'euchrepomis callinota': 'choquinha-de-sobre-ruivo',
+    'thamnophilus melanothorax': 'choca-de-cauda-pintada',
+    'malacoptila fusca': 'barbudo-de-peito-branco',
+    'nonnula rubecula': 'macuru',
+    'herpsilochmus sticturus': 'chorozinho-de-cauda-pintada',
+    'herpsilochmus stictocephalus': 'chorozinho-de-todd',
+    'myrmornis torquata': 'formigueiro-de-banda-branca',
+    'conopophaga aurita': 'chupa-dente-de-cinta',
+    'hylopezus macularius': 'torom-pintado',
+    'certhiasomus stictolaemus': 'arapaçu-de-garganta-pintada',
+    'deconychura pallida': 'arapaçu-rabudo-pálido',
+    'xenops mexicanus': 'bico-virado-miúdo-do-norte',
+    'microxenops milleri': 'bico-virado-de-cauda-ruiva',
+    'neophilydor erythrocercum': 'limpa-folha-de-sobre-ruivo',
+    'neopelma pallescens': 'fruxu-do-cerradão',
+    'lepidothrix serena': 'uirapuru-de-testa-branca',
+    'pipra aureola': 'uirapuru-vermelho',
+    'pyroderus scutatus': 'pavó',
+    'pachyramphus viridis': 'caneleiro-verde',
+    'hemitriccus josephinae': 'maria-de-bico-chato',
+    'phylloscartes virescens': 'borboletinha-do-mato',
+    'lophotriccus vitiosus': 'maria-fiteira',
+    'contopus bogotensis': 'piuí-tropical-do-norte',
+    'knipolegus poecilurus': 'maria-preta-de-cauda-ruiva',
+    'ramphotrigon megacephalum': 'maria-cabeçuda',
+    'coccyzus minor': 'papa-lagarta-do-mangue',
+    'eudocimus ruber': 'guará',
+    'nyctanassa violacea': 'savacu-de-coroa',
+    'butorides virescens': 'socozinho-verde',
+    'buteogallus aequinoctialis': 'gavião-caranguejeiro-ruivo',
+    'buteogallus anthracinus': 'gavião-preto-comum',
+    'vireo altiloquus': 'juruviara-de-bigode',
+    'chlorophonia cyanocephala': 'gaturamo-de-sobre-dourado',
+    'contopus nigrescens': 'piuí-preto',
+    'empidonomus aurantioatrocristatus': 'peitica-de-chapéu-preto',
+    'polioptila guianensis': 'balança-rabo-guianense',
+    'cistothorus platensis': 'corruíra-do-campo',
+    'periporphyrus erythromelas': 'bicudo-encarnado',
+    'cyanicterus cyanicterus': 'pipira-azul',
+    'sporophila ruficollis': 'caboclinho-de-papo-escuro',
+    'asemospiza fuliginosa': 'cigarra-preta',
+  };
+
+  function guianaInfo(sci) {
+    const pt = GUIANA[norm(sci)];
+    return pt ? { sci, pt } : null;
+  }
+
   /* Índice do catálogo por nome científico normalizado.
      items: catalogItems() do app — {pt, en, sci, municipios:[...]} */
   function buildCatalogIndex(items) {
@@ -79,9 +159,10 @@
       // -> choquinha-do-rio-negro.
       item = filhas[0];
       via = 'sensu_lato';
-      return { ...det, item, via, podeSer: [] };
+      return { ...det, item, via, podeSer: [], guiana: null };
     }
-    return { ...det, item, via, podeSer: filhas };
+    return { ...det, item, via, podeSer: filhas,
+      guiana: item ? null : guianaInfo(det.sci) };
   }
 
   /* Filtra/ordena sugestões pelo município.
@@ -102,18 +183,22 @@
       (d.podeSer || []).forEach(f => (f.municipios || []).forEach(m => muns.add(m)));
       return muns.has(munName);
     };
-    const doCatalogo = [], foraDoCatalogo = [];
+    const doCatalogo = [], foraDoCatalogo = [], foraGuiana = [];
     for (const d of detections || []) {
       if (d.item) doCatalogo.push({ ...d, noMunicipio: inMun(d) });
-      else foraDoCatalogo.push(d);
+      else if (d.guiana || guianaInfo(d.sci)) {
+        const g = d.guiana || guianaInfo(d.sci);
+        foraGuiana.push({ ...d, guiana: g, pt: g.pt });
+      } else foraDoCatalogo.push(d);
     }
     doCatalogo.sort((a, b) => b.confidence - a.confidence);
+    foraGuiana.sort((a, b) => b.confidence - a.confidence);
     foraDoCatalogo.sort((a, b) => b.confidence - a.confidence);
     const visiveis = (munName && !showOutside)
       ? doCatalogo.filter(d => d.noMunicipio)
       : doCatalogo;
     const ocultas = doCatalogo.length - visiveis.length;
-    return { visiveis, ocultas, foraDoCatalogo };
+    return { visiveis, ocultas, foraGuiana, foraDoCatalogo };
   }
 
   /* ---------------- pooling (padrão BirdNET Live / PWA oficial) -------- */
@@ -185,5 +270,5 @@
     }
   }
 
-  return { norm, SYNONYMS, SENSU_LATO, buildCatalogIndex, mapDetection, filterSuggestions, Pooler, POOLING };
+  return { norm, SYNONYMS, SENSU_LATO, GUIANA, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, Pooler, POOLING };
 });

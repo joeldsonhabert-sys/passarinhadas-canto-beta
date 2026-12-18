@@ -314,7 +314,7 @@
     if (!box) return;
     const mun = currentMun();
     const showOutside = $('canto-outside') && $('canto-outside').checked;
-    const { visiveis, ocultas, foraDoCatalogo } =
+    const { visiveis, ocultas, foraGuiana, foraDoCatalogo } =
       Core.filterSuggestions(lastDetections, mun, showOutside);
     if (!lastDetections.length) {
       box.innerHTML = '<p class="sub">' + (state === 'listening'
@@ -345,12 +345,45 @@
       html += '<p class="sub">Nada da lista de ' + esc(mun || 'Roraima') +
         ' acima do limiar. Marque “mostrar também fora da lista” ou baixe o limiar.</p>';
     }
+    if (foraGuiana && foraGuiana.length) {
+      /* Fronteira Guiana: espécie do outro lado do Maú/Ireng ou do
+         Rupununi, ainda sem registro em RR. Selo próprio, acima das
+         outras fora do catálogo; adicionar não cadastra no catálogo. */
+      html += '<p class="sub" style="margin-top:10px">🇬🇾 Possível espécie da Guiana — ' +
+        'ainda sem registro em RR, confira com cuidado:</p>' +
+        foraGuiana.map(d => {
+          const pct = Math.round(d.confidence * 100);
+          const nome = d.guiana.pt;
+          return '<div class="catalog-entry"><b>' + esc(nome) + '</b> ' +
+            '<span class="status-badge">' + pct + '%</span> ' +
+            '<i>' + esc(d.sci) + '</i>' +
+            '<div class="sub">🇬🇾 Possível espécie da Guiana — ainda sem registro em RR, confira.</div>' +
+            '<div class="acts"><button type="button" data-n="' + esc(nome) +
+            '" data-p="' + pct + '" data-s="' + esc(d.sci) +
+            '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
+            (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar sem sair') +
+            '</button></div></div>';
+        }).join('');
+    }
     if (foraDoCatalogo.length) {
-      html += '<p class="sub" style="margin-top:10px">Ouvido, mas fora do catálogo de Roraima:</p>' +
-        foraDoCatalogo.map(d =>
-          '<div class="catalog-entry"><b>' + esc(d.pt) + '</b> ' +
-          '<span class="status-badge">' + Math.round(d.confidence * 100) + '%</span> ' +
-          '<i>' + esc(d.sci) + '</i></div>').join('');
+      /* Fora do catálogo também pode ser adicionada (pedido de Joeldson,
+         2026-12-18: ainda há muitas aves por aqui sem identificação).
+         Entra só no registro da saída, marcada como fora do catálogo;
+         nada é cadastrado no catálogo compartilhado automaticamente. */
+      html += '<p class="sub" style="margin-top:10px">Ouvido, mas fora do catálogo de Roraima ' +
+        '(pode ser espécie ainda sem registro — dá para adicionar e confirmar depois):</p>' +
+        foraDoCatalogo.map(d => {
+          const pct = Math.round(d.confidence * 100);
+          return '<div class="catalog-entry"><b>' + esc(d.pt) + '</b> ' +
+            '<span class="status-badge">' + pct + '%</span> ' +
+            '<i>' + esc(d.sci) + '</i>' +
+            '<div class="sub">Fora do catálogo de Roraima — confira com cuidado.</div>' +
+            '<div class="acts"><button type="button" data-n="' + esc(d.pt) +
+            '" data-p="' + pct + '" data-s="' + esc(d.sci) +
+            '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true)">' +
+            (addedSession.some(a => a.nome === d.pt) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar sem sair') +
+            '</button></div></div>';
+        }).join('');
     }
     box.innerHTML = html;
   }
@@ -400,30 +433,42 @@
     if (addedSession.length) {
       html += '<p class="sub" style="margin-top:8px">Adicionadas nesta sessão (' +
         addedSession.length + '): ' +
-        addedSession.map(a => esc(a.nome) + (a.tipo === 'inc' ? ' (+1)' : '')).join(', ') +
+        addedSession.map(a => esc(a.nome) + (a.guiana ? ' (🇬🇾 Guiana)' : a.fora ? ' (fora do catálogo)' : '') +
+          (a.tipo === 'inc' ? ' (+1)' : '')).join(', ') +
         '</p><div class="acts"><button type="button" onclick="cantoDesfazer()">↩ Desfazer a última</button></div>';
     }
     box.innerHTML = html;
   }
 
-  /* Adiciona sem fechar o modal e sem parar de ouvir. */
-  window.cantoAdicionar = function (nome, pct) {
+  /* Adiciona sem fechar o modal e sem parar de ouvir. Com fora=true
+     (ave fora do catálogo de Roraima), o registro guarda nome comum +
+     científico e observação marcada; não cadastra nada no catálogo. */
+  window.cantoAdicionar = function (nome, pct, sci, fora, guiana) {
     try {
       const { trip, criou } = resolveTrip();
       trip.obs = trip.obs || [];
-      const note = 'Identificado pelo canto (beta), confiança ' + pct + '% — confirmar em campo.';
+      const note = guiana
+        ? 'Identificado pelo canto (beta), confiança ' + pct + '%. Possível espécie da ' +
+          'Guiana, ainda sem registro em RR — confirmar.'
+        : fora
+        ? 'Identificado pelo canto (beta), confiança ' + pct + '%. FORA do catálogo de ' +
+          'Roraima — possível espécie ainda sem registro, confirmar.'
+        : 'Identificado pelo canto (beta), confiança ' + pct + '% — confirmar em campo.';
       const existing = trip.obs.findIndex(o => o.sp === nome);
       let entry;
       if (existing >= 0) {
         trip.obs[existing].n = (parseInt(trip.obs[existing].n, 10) || 1) + 1;
-        entry = { nome, pct, tripId: trip.id, index: existing, tipo: 'inc', criouTrip: criou };
+        entry = { nome, pct, tripId: trip.id, index: existing, tipo: 'inc', criouTrip: criou, fora: !!fora, guiana: !!guiana };
         lastConfirm = '✓ ' + nome + ' já estava na lista — quantidade agora ' + trip.obs[existing].n + '.';
       } else {
-        const cat = typeof findSpecies === 'function' ? findSpecies(nome) : null;
-        trip.obs.push({ sp: nome, scientific: cat ? cat.sci : '', n: 1, foto: false,
+        const cat = fora ? null
+          : (typeof findSpecies === 'function' ? findSpecies(nome) : null);
+        trip.obs.push({ sp: nome, scientific: sci || (cat ? cat.sci : ''), n: 1, foto: false,
           photoId: '', lat: '', lon: '', nt: note });
-        entry = { nome, pct, tripId: trip.id, index: trip.obs.length - 1, tipo: 'add', criouTrip: criou };
+        entry = { nome, pct, tripId: trip.id, index: trip.obs.length - 1, tipo: 'add', criouTrip: criou, fora: !!fora, guiana: !!guiana };
         lastConfirm = '✓ ' + nome + ' adicionado' +
+          (guiana ? ' (🇬🇾 possível espécie da Guiana, sem registro em RR — confirmar depois)'
+            : fora ? ' (fora do catálogo de Roraima — confirmar depois)' : '') +
           (criou ? ' em uma nova saída pessoal.' : ' à passarinhada selecionada.');
       }
       if (!sv('bd_trips', trips)) {
