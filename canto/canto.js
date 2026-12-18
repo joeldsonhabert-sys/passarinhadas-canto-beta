@@ -1,0 +1,427 @@
+/* Passarinhadas — Identificar pelo canto (beta)
+   Protótipo em cópia separada; nada aqui altera o app publicado.
+   Modelo: BirdNET+ V3.0 Global 10K FP16 BNL (Apache 2.0), o mesmo arquivo
+   que a PWA oficial do BirdNET serve. Nomes em português da taxonomia
+   BirdNET+ (CC BY-SA 4.0 — crédito na tela). Sem BirdBox (AGPL), sem
+   geomodel: o filtro é a lista do município do Passarinhadas.
+   O áudio é processado no aparelho; nada é enviado. */
+(function () {
+  'use strict';
+  const Core = window.CantoCore;
+  if (!Core) return;
+
+  /* Origem do pacote. Para publicar, trocar por hospedagem própria
+     (GitHub Release do repositório ou Pages) — ver RELATORIO-BETA.md. */
+  const MODEL_BASE = 'https://birdnet-team.github.io/real-time-pwa/models/';
+  const FILES = [
+    { key: 'model', path: 'v3/BirdNET+_V3.0_Global_10K_FP16_BNL.onnx', size: 68058418,
+      sha256: 'fa5611f56f8f84c0f36d6a40aed1e21e3abcf67340779dca084f4cccab8d1231' },
+    { key: 'labels', path: 'v3/labels.json', size: 483348,
+      sha256: 'b284451b0d914335e1e0013c01f58a8dbbd2be63e7b7fb07c548c907cde0d317' },
+    { key: 'names', path: 'v3/names/pt.json', size: 199338,
+      sha256: '8109b1ed4890a291e6c5597ab324b092a228393c1cc6e23b95261b18b6ab8246' },
+  ];
+  const TOTAL_BYTES = FILES.reduce((s, f) => s + f.size, 0);
+  const CACHE_NAME = 'passarinhadas-canto-modelos-v1';
+  const SR = 32000, WINDOW_S = 3, HOP_S = 2, KEEP_S = 30;
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s || '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const mb = n => (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
+
+  let state = 'idle'; // idle | downloading | ready | listening | error
+  let worker = null, workerReady = false, runId = 0, busy = false;
+  let labels = null, namesPt = null, multipliers = null, avesClass = 0;
+  let audioCtx = null, stream = null, workletNode = null, scriptNode = null;
+  let ring = null, ringRate = SR, written = 0, nextEnd = 0, startedAt = 0;
+  let pooler = null, lastDetections = [];
+
+  /* ---------------- pacote: download único + Cache Storage -------------- */
+  const cacheUrl = f => MODEL_BASE + f.path + '?v=' + f.sha256.slice(0, 12);
+
+  async function openCache() {
+    try { return 'caches' in window ? await caches.open(CACHE_NAME) : null; }
+    catch { return null; }
+  }
+
+  async function packageCached() {
+    const cache = await openCache();
+    if (!cache) return false;
+    for (const f of FILES) {
+      const hit = await cache.match(cacheUrl(f)).catch(() => null);
+      if (!hit) return false;
+    }
+    return true;
+  }
+
+  async function sha256Hex(buffer) {
+    if (!crypto || !crypto.subtle) return null;
+    const digest = await crypto.subtle.digest('SHA-256', buffer);
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function fetchFile(f, onProgress) {
+    const cache = await openCache();
+    if (cache) {
+      const hit = await cache.match(cacheUrl(f)).catch(() => null);
+      if (hit) {
+        const buf = await hit.arrayBuffer();
+        if (buf.byteLength === f.size) { onProgress(f.size); return buf; }
+        await cache.delete(cacheUrl(f)).catch(() => {});
+      }
+    }
+    const res = await fetch(MODEL_BASE + f.path);
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ao baixar ' + f.path);
+    let buffer;
+    if (res.body && res.body.getReader) {
+      const out = new Uint8Array(f.size);
+      const reader = res.body.getReader();
+      let loaded = 0, last = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (loaded + value.length > out.length) throw new Error('arquivo maior que o esperado');
+        out.set(value, loaded);
+        loaded += value.length;
+        const now = performance.now();
+        if (now - last > 100) { last = now; onProgress(loaded); }
+      }
+      if (loaded !== f.size) throw new Error('download incompleto (' + mb(loaded) + ' de ' + mb(f.size) + ')');
+      buffer = out.buffer;
+    } else {
+      buffer = await res.arrayBuffer();
+    }
+    onProgress(buffer.byteLength);
+    const hash = await sha256Hex(buffer);
+    if (hash && hash !== f.sha256) throw new Error('o arquivo baixado não confere (SHA-256). Tente de novo.');
+    if (cache) {
+      try {
+        await cache.put(cacheUrl(f), new Response(buffer.slice(0),
+          { headers: { 'Content-Type': 'application/octet-stream' } }));
+      } catch { /* cota cheia: segue sem guardar */ }
+    }
+    return buffer;
+  }
+
+  async function downloadPackage() {
+    setState('downloading');
+    showProgress(0, TOTAL_BYTES);
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
+      const got = {};
+      let doneBytes = 0;
+      for (const f of FILES) {
+        got[f.key] = await fetchFile(f, loaded => showProgress(doneBytes + loaded, TOTAL_BYTES));
+        doneBytes += f.size;
+        showProgress(doneBytes, TOTAL_BYTES);
+      }
+      await startWorker(got);
+      setState('ready');
+    } catch (err) {
+      setState('error', navigator.onLine
+        ? 'Não consegui baixar o pacote: ' + err.message
+        : 'Sem internet e o pacote ainda não foi baixado. Conecte-se uma vez (de preferência no Wi-Fi) para baixar; depois funciona offline.');
+    }
+  }
+
+  async function loadFromCache() {
+    const got = {};
+    for (const f of FILES) got[f.key] = await fetchFile(f, () => {});
+    await startWorker(got);
+  }
+
+  function startWorker(got) {
+    const table = JSON.parse(new TextDecoder().decode(got.labels));
+    labels = table.species; // [científico, inglês, classe]
+    avesClass = table.classes.indexOf('Aves');
+    multipliers = new Float32Array(labels.length).fill(1);
+    (table.blacklist || []).forEach(([i, factor]) => { multipliers[i] = factor; });
+    try { namesPt = JSON.parse(new TextDecoder().decode(got.names)); }
+    catch { namesPt = null; }
+    return new Promise((resolve, reject) => {
+      if (worker) worker.terminate();
+      worker = new Worker('canto/canto-worker.js', { type: 'module' });
+      workerReady = false;
+      const onMsg = e => {
+        const m = e.data;
+        if (m.type === 'ready') { workerReady = true; worker.removeEventListener('message', onMsg); resolve(); }
+        else if (m.type === 'error' && !workerReady) { worker.removeEventListener('message', onMsg); reject(new Error(m.error)); }
+      };
+      worker.addEventListener('message', onMsg);
+      worker.onerror = e => { if (!workerReady) reject(new Error(e.message || 'erro no worker')); };
+      worker.postMessage({ type: 'init', model: got.model }, [got.model]);
+    });
+  }
+
+  /* ---------------- microfone e janelas --------------------------------- */
+  async function startListening() {
+    if (!workerReady) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+    } catch (err) {
+      setState('error', 'Sem acesso ao microfone. Permita o microfone para este site e tente de novo.');
+      return;
+    }
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
+    } catch {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => {});
+    ringRate = audioCtx.sampleRate;
+    ring = new Float32Array(KEEP_S * ringRate);
+    written = 0;
+    nextEnd = WINDOW_S * ringRate;
+    startedAt = performance.now();
+    pooler = new Core.Pooler();
+    lastDetections = [];
+    renderSuggestions();
+    const source = audioCtx.createMediaStreamSource(stream);
+    const onPcm = pcm => {
+      const n = ring.length;
+      for (let i = 0, w = written % n; i < pcm.length; i++, w = (w + 1) % n) ring[w] = pcm[i];
+      written += pcm.length;
+      pump();
+    };
+    let workletOk = false;
+    if (audioCtx.audioWorklet) {
+      try {
+        const code = `class CantoProcessor extends AudioWorkletProcessor{
+          constructor(){super();this.buf=new Float32Array(2048);this.i=0;}
+          process(inputs){const ch=inputs[0]&&inputs[0][0];if(ch){for(let k=0;k<ch.length;k++){
+            this.buf[this.i++]=ch[k];
+            if(this.i>=2048){this.port.postMessage(this.buf,[this.buf.buffer]);this.buf=new Float32Array(2048);this.i=0;}}}
+            return true;}}
+          registerProcessor('canto-processor',CantoProcessor);`;
+        const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+        await audioCtx.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        workletNode = new AudioWorkletNode(audioCtx, 'canto-processor');
+        workletNode.port.onmessage = e => onPcm(e.data);
+        source.connect(workletNode);
+        workletOk = true;
+      } catch { workletOk = false; }
+    }
+    if (!workletOk) {
+      scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+      scriptNode.onaudioprocess = e => onPcm(e.inputBuffer.getChannelData(0).slice());
+      source.connect(scriptNode);
+      scriptNode.connect(audioCtx.destination);
+    }
+    setState('listening');
+  }
+
+  function stopListening() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    if (workletNode) { try { workletNode.disconnect(); } catch {} workletNode = null; }
+    if (scriptNode) { try { scriptNode.disconnect(); } catch {} scriptNode = null; }
+    if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+    if (state === 'listening') setState('ready');
+  }
+
+  function readWindow(end) {
+    const len = WINDOW_S * ringRate, start = end - len, n = ring.length;
+    const out = new Float32Array(len);
+    for (let i = start, k = 0; i < end; i++, k++) out[k] = ring[((i % n) + n) % n];
+    return out;
+  }
+
+  async function to32k(pcm) {
+    if (ringRate === SR) return pcm;
+    const off = new OfflineAudioContext(1, WINDOW_S * SR, SR);
+    const buf = off.createBuffer(1, pcm.length, ringRate);
+    buf.copyToChannel(pcm, 0);
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    src.connect(off.destination);
+    src.start();
+    const rendered = await off.startRendering();
+    return rendered.getChannelData(0).slice();
+  }
+
+  function pump() {
+    if (busy || !workerReady || state !== 'listening') return;
+    const hop = HOP_S * ringRate;
+    const oldest = written - ring.length;
+    while (nextEnd - WINDOW_S * ringRate < oldest) nextEnd += hop;
+    if (written < nextEnd) return;
+    const end = nextEnd;
+    nextEnd += hop;
+    busy = true;
+    const t = (end - WINDOW_S * ringRate) / ringRate;
+    to32k(readWindow(end)).then(audio => {
+      const id = ++runId;
+      const onMsg = e => {
+        const m = e.data;
+        if (m.id !== id) return;
+        worker.removeEventListener('message', onMsg);
+        busy = false;
+        if (m.type === 'result') {
+          onScores(m.scores, t, m.ms);
+          pump();
+        } else {
+          setState('error', 'Erro na análise: ' + m.error);
+          stopListening();
+        }
+      };
+      worker.addEventListener('message', onMsg);
+      worker.postMessage({ type: 'run', id, audio }, [audio.buffer]);
+    }).catch(() => { busy = false; });
+  }
+
+  function onScores(scores, t, ms) {
+    const threshold = parseFloat($('canto-threshold').value) || 0.35;
+    const found = pooler.push(scores, t, { threshold, multipliers, topK: 10 });
+    const bySci = Core.buildCatalogIndex(
+      typeof catalogItems === 'function' ? catalogItems() : []);
+    lastDetections = found
+      .filter(d => labels[d.index] && labels[d.index][2] === avesClass)
+      .map(d => Core.mapDetection({
+        index: d.index,
+        sci: labels[d.index][0],
+        en: labels[d.index][1],
+        pt: (namesPt && namesPt[d.index]) || labels[d.index][1],
+        confidence: d.confidence,
+      }, bySci));
+    const el = $('canto-ms');
+    if (el) el.textContent = 'Última análise: ' + (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+    renderSuggestions();
+  }
+
+  /* ---------------- tela ------------------------------------------------- */
+  function currentMun() {
+    try {
+      const mun = typeof activeMun === 'function' ? activeMun() : null;
+      return mun && mun.usable ? mun.name : null;
+    } catch { return null; }
+  }
+
+  function renderSuggestions() {
+    const box = $('canto-results');
+    if (!box) return;
+    const mun = currentMun();
+    const showOutside = $('canto-outside') && $('canto-outside').checked;
+    const { visiveis, ocultas, foraDoCatalogo } =
+      Core.filterSuggestions(lastDetections, mun, showOutside);
+    if (!lastDetections.length) {
+      box.innerHTML = '<p class="sub">' + (state === 'listening'
+        ? 'Ouvindo… aponte o celular para a ave cantando. As sugestões aparecem aqui.'
+        : 'Nenhuma sugestão ainda.') + '</p>';
+      return;
+    }
+    let html = '';
+    if (mun) {
+      html += '<p class="sub">Sugestões para <b>' + esc(mun) + '</b>' +
+        (ocultas ? ' · ' + ocultas + ' fora da lista do município (marque a caixa para ver)' : '') + '</p>';
+    }
+    html += visiveis.map(d => {
+      const pct = Math.round(d.confidence * 100);
+      const nome = d.item.pt;
+      const podeSer = (d.podeSer || []).map(f => f.pt).join(', ');
+      return '<div class="catalog-entry"><b>' + esc(nome) + '</b> ' +
+        '<span class="status-badge">' + pct + '%</span> ' +
+        '<i>' + esc(d.item.sci) + '</i>' +
+        (mun && !d.noMunicipio ? '<div class="sub">Fora da lista de ' + esc(mun) + ' — confira com cuidado.</div>' : '') +
+        (podeSer ? '<div class="sub">Pode ser também: ' + esc(podeSer) + ' (sem classe própria no modelo).</div>' : '') +
+        '<div class="acts"><button type="button" data-n="' + esc(nome) + '" data-p="' + pct +
+        '" onclick="cantoUsar(this.dataset.n,this.dataset.p)">Registrar esta ave</button></div></div>';
+    }).join('');
+    if (!visiveis.length) {
+      html += '<p class="sub">Nada da lista de ' + esc(mun || 'Roraima') +
+        ' acima do limiar. Marque “mostrar também fora da lista” ou baixe o limiar.</p>';
+    }
+    if (foraDoCatalogo.length) {
+      html += '<p class="sub" style="margin-top:10px">Ouvido, mas fora do catálogo de Roraima:</p>' +
+        foraDoCatalogo.map(d =>
+          '<div class="catalog-entry"><b>' + esc(d.pt) + '</b> ' +
+          '<span class="status-badge">' + Math.round(d.confidence * 100) + '%</span> ' +
+          '<i>' + esc(d.sci) + '</i></div>').join('');
+    }
+    box.innerHTML = html;
+  }
+
+  window.cantoUsar = function (nome, pct) {
+    stopListening();
+    closeCanto();
+    if (typeof tab === 'function') tab('li');
+    const sp = $('q-sp');
+    if (sp) { sp.value = nome; sp.focus(); }
+    const note = $('q-note');
+    if (note && !note.value) {
+      note.value = 'Identificado pelo canto (beta), confiança ' + pct + '% — confirmar em campo.';
+    }
+  };
+
+  function showProgress(loaded, total) {
+    const bar = $('canto-progress');
+    const txt = $('canto-progress-txt');
+    if (bar) { bar.max = total; bar.value = loaded; }
+    if (txt) txt.textContent = 'Baixando o pacote de identificação: ' + mb(loaded) + ' de ' + mb(total);
+  }
+
+  function setState(next, message) {
+    state = next;
+    const msg = $('canto-msg');
+    const btnDownload = $('canto-download');
+    const btnListen = $('canto-listen');
+    const prog = $('canto-progress-wrap');
+    if (!msg) return;
+    if (prog) prog.classList.toggle('hide', next !== 'downloading');
+    if (btnDownload) btnDownload.classList.toggle('hide', !(next === 'idle' || next === 'error'));
+    if (btnListen) {
+      btnListen.classList.toggle('hide', !(next === 'ready' || next === 'listening'));
+      btnListen.textContent = next === 'listening' ? 'Parar de ouvir' : 'Ouvir o canto';
+      btnListen.classList.toggle('pri', next !== 'listening');
+    }
+    msg.textContent =
+      next === 'idle' ? 'Para identificar pelo canto, baixe uma vez o pacote (' + mb(TOTAL_BYTES) +
+        ', de preferência no Wi-Fi). Depois funciona sem internet, e o áudio é analisado no próprio aparelho.' :
+      next === 'downloading' ? 'Baixando… não feche esta tela.' :
+      next === 'ready' ? 'Pacote pronto. Toque em “Ouvir o canto” perto da ave cantando.' :
+      next === 'listening' ? 'Ouvindo… análise a cada ' + HOP_S + ' segundos.' :
+      (message || 'Algo deu errado.');
+  }
+
+  async function openCanto() {
+    const modal = $('canto-modal');
+    if (!modal) return;
+    modal.classList.remove('hide');
+    if (workerReady) { setState(state === 'listening' ? 'listening' : 'ready'); renderSuggestions(); return; }
+    if (await packageCached()) {
+      setState('downloading');
+      const txt = $('canto-progress-txt');
+      if (txt) txt.textContent = 'Abrindo o pacote guardado no aparelho…';
+      try { await loadFromCache(); setState('ready'); }
+      catch (err) { setState('error', 'Não consegui abrir o pacote guardado: ' + err.message); }
+    } else {
+      setState(navigator.onLine ? 'idle' : 'error',
+        navigator.onLine ? '' :
+        'Sem internet e o pacote ainda não foi baixado. Conecte-se uma vez (de preferência no Wi-Fi) para baixar; depois funciona offline.');
+    }
+    renderSuggestions();
+  }
+
+  function closeCanto() {
+    stopListening();
+    const modal = $('canto-modal');
+    if (modal) modal.classList.add('hide');
+  }
+
+  window.openCanto = openCanto;
+  window.closeCanto = closeCanto;
+  window.cantoDownload = downloadPackage;
+  window.cantoToggleListen = function () {
+    if (state === 'listening') stopListening();
+    else startListening();
+  };
+  window.cantoRender = renderSuggestions;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'listening') stopListening();
+  });
+})();
