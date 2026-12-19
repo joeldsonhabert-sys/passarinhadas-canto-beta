@@ -379,5 +379,36 @@
     }
   }
 
-  return { norm, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, Pooler, POOLING };
+  /* Ritmo de análise (2026-12-19, Joeldson achou lento vs Merlin):
+     hop adaptativo — mira analisar a cada ~1 s quando a inferência é
+     rápida e espaça até 2 s se o aparelho demora, para não esquentar
+     nem drenar a bateria. Período alvo ≈ 1,35× a inferência (folga de
+     ~26% de descanso), limitado a [1 s, 2 s]. */
+  function adaptiveHopS(inferenceMs) {
+    if (!inferenceMs || inferenceMs <= 0) return 1;
+    return Math.min(2, Math.max(1, inferenceMs * 1.35 / 1000));
+  }
+
+  /* Reamostragem rápida com média por trecho (box filter): evita criar um
+     OfflineAudioContext a cada janela quando o celular grava a 48 kHz.
+     Para 48→32 kHz cada amostra de saída é a média de 1,5 de entrada,
+     o que também atenua um pouco o aliasing. */
+  function resample(pcm, fromRate, toRate) {
+    if (fromRate === toRate) return pcm;
+    const ratio = fromRate / toRate;
+    const outLen = Math.floor(pcm.length / ratio);
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const start = i * ratio, end = start + ratio;
+      let sum = 0, wsum = 0;
+      for (let j = Math.floor(start); j < end && j < pcm.length; j++) {
+        const w = Math.min(end, j + 1) - Math.max(start, j);
+        if (w > 0) { sum += pcm[j] * w; wsum += w; }
+      }
+      out[i] = wsum ? sum / wsum : 0;
+    }
+    return out;
+  }
+
+  return { norm, adaptiveHopS, resample, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, Pooler, POOLING };
 });

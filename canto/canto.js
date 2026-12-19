@@ -23,7 +23,8 @@
   ];
   const TOTAL_BYTES = FILES.reduce((s, f) => s + f.size, 0);
   const CACHE_NAME = 'passarinhadas-canto-modelos-v1';
-  const SR = 32000, WINDOW_S = 3, HOP_S = 2, KEEP_S = 30;
+  const SR = 32000, WINDOW_S = 3, KEEP_S = 30;
+  let hopS = 1; // adaptativo: ~1 s, espaça até 2 s se o aparelho demora
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s || '').replace(/[&<>"']/g, c =>
@@ -239,53 +240,50 @@
   }
 
   function readWindow(end) {
-    const len = WINDOW_S * ringRate, start = end - len, n = ring.length;
+    const len = WINDOW_S * ringRate, n = ring.length;
     const out = new Float32Array(len);
-    for (let i = start, k = 0; i < end; i++, k++) out[k] = ring[((i % n) + n) % n];
+    const start = ((end - len) % n + n) % n;
+    const first = Math.min(len, n - start);
+    out.set(ring.subarray(start, start + first), 0);
+    if (first < len) out.set(ring.subarray(0, len - first), first);
     return out;
   }
 
-  async function to32k(pcm) {
-    if (ringRate === SR) return pcm;
-    const off = new OfflineAudioContext(1, WINDOW_S * SR, SR);
-    const buf = off.createBuffer(1, pcm.length, ringRate);
-    buf.copyToChannel(pcm, 0);
-    const src = off.createBufferSource();
-    src.buffer = buf;
-    src.connect(off.destination);
-    src.start();
-    const rendered = await off.startRendering();
-    return rendered.getChannelData(0).slice();
+  function to32k(pcm) {
+    return Core.resample(pcm, ringRate, SR);
   }
 
   function pump() {
     if (busy || !workerReady || state !== 'listening') return;
-    const hop = HOP_S * ringRate;
+    const hop = hopS * ringRate;
     const oldest = written - ring.length;
     while (nextEnd - WINDOW_S * ringRate < oldest) nextEnd += hop;
     if (written < nextEnd) return;
+    /* Nunca enfileirar nem analisar janela velha: se a inferência
+       atrasou, pula direto para a janela mais recente já gravada. */
+    while (nextEnd + hop <= written) nextEnd += hop;
     const end = nextEnd;
     nextEnd += hop;
     busy = true;
     const t = (end - WINDOW_S * ringRate) / ringRate;
-    to32k(readWindow(end)).then(audio => {
-      const id = ++runId;
-      const onMsg = e => {
-        const m = e.data;
-        if (m.id !== id) return;
-        worker.removeEventListener('message', onMsg);
-        busy = false;
-        if (m.type === 'result') {
-          onScores(m.scores, t, m.ms);
-          pump();
-        } else {
-          setState('error', 'Erro na análise: ' + m.error);
-          stopListening();
-        }
-      };
-      worker.addEventListener('message', onMsg);
-      worker.postMessage({ type: 'run', id, audio }, [audio.buffer]);
-    }).catch(() => { busy = false; });
+    const audio = to32k(readWindow(end));
+    const id = ++runId;
+    const onMsg = e => {
+      const m = e.data;
+      if (m.id !== id) return;
+      worker.removeEventListener('message', onMsg);
+      busy = false;
+      if (m.type === 'result') {
+        hopS = Core.adaptiveHopS(m.ms);
+        onScores(m.scores, t, m.ms);
+        pump();
+      } else {
+        setState('error', 'Erro na análise: ' + m.error);
+        stopListening();
+      }
+    };
+    worker.addEventListener('message', onMsg);
+    worker.postMessage({ type: 'run', id, audio }, [audio.buffer]);
   }
 
   function onScores(scores, t, ms) {
@@ -304,7 +302,7 @@
       }, bySci));
     session.add(lastDetections, Date.now());
     const el = $('canto-ms');
-    if (el) el.textContent = 'Última análise: ' + (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+    if (el) el.textContent = 'Última análise: ' + (ms / 1000).toFixed(1).replace('.', ',') + ' s · nova análise a cada ~' + hopS.toFixed(1).replace('.', ',') + ' s';
     renderSuggestions();
   }
 
@@ -635,7 +633,7 @@
         ', de preferência no Wi-Fi). Depois funciona sem internet, e o áudio é analisado no próprio aparelho.' :
       next === 'downloading' ? 'Baixando… não feche esta tela.' :
       next === 'ready' ? 'Pacote pronto. Toque em “Ouvir o canto” perto da ave cantando.' :
-      next === 'listening' ? 'Ouvindo… análise a cada ' + HOP_S + ' segundos.' :
+      next === 'listening' ? 'Ouvindo… análise a cada ~1 segundo.' :
       (message || 'Algo deu errado.');
   }
 
