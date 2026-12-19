@@ -36,6 +36,12 @@
   let audioCtx = null, stream = null, workletNode = null, scriptNode = null;
   let ring = null, ringRate = SR, written = 0, nextEnd = 0, startedAt = 0;
   let pooler = null, lastDetections = [];
+  /* Lista acumulada da sessão (estilo Merlin com curadoria, pedido de
+     Joeldson em 2026-12-19): as aves ouvidas permanecem na lista e
+     nada entra no registro sem tocar em Adicionar; Excluir tira e ela
+     não volta nesta sessão. Limpa ao fechar o identificador. */
+  let session = new Core.SessionList();
+  let showExcluded = false;
   /* Adições feitas sem sair do identificador (pedido de Joeldson,
      2026-12-18): a ave entra direto na passarinhada selecionada e a
      escuta continua. Toque repetido na mesma espécie incrementa a
@@ -296,6 +302,7 @@
         pt: (namesPt && namesPt[d.index]) || labels[d.index][1],
         confidence: d.confidence,
       }, bySci));
+    session.add(lastDetections, Date.now());
     const el = $('canto-ms');
     if (el) el.textContent = 'Última análise: ' + (ms / 1000).toFixed(1).replace('.', ',') + ' s';
     renderSuggestions();
@@ -309,22 +316,38 @@
     } catch { return null; }
   }
 
+  const hora = t => {
+    const d = new Date(t);
+    return String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  };
+  const metaSessao = d => d.sessao
+    ? '<div class="sub">ouvida ' + d.sessao.count + '× · última às ' +
+      hora(d.sessao.lastAt) + ' · confiança máxima ' +
+      Math.round(d.sessao.maxConfidence * 100) + '%</div>' : '';
+  const btnExcluir = d => '<button type="button" data-k="' + esc(d.sessao.key) +
+    '" onclick="cantoExcluir(this.dataset.k)">✕ Excluir</button>';
+  const nomeDet = d => d.item ? d.item.pt : (d.guiana ? d.guiana.pt : d.pt);
+
   function renderSuggestions() {
     const box = $('canto-results');
     if (!box) return;
     const mun = currentMun();
     const showOutside = $('canto-outside') && $('canto-outside').checked;
+    const sortMode = ($('canto-sort') && $('canto-sort').value) || 'confianca';
+    const acumuladas = session.detections(sortMode);
     const { visiveis, ocultas, foraGuiana, foraDoCatalogo } =
-      Core.filterSuggestions(lastDetections, mun, showOutside);
-    if (!lastDetections.length) {
+      Core.filterSuggestions(acumuladas, mun, showOutside, sortMode);
+    if (!acumuladas.length && !session.excludedList().length) {
       box.innerHTML = '<p class="sub">' + (state === 'listening'
-        ? 'Ouvindo… aponte o celular para a ave cantando. As sugestões aparecem aqui.'
-        : 'Nenhuma sugestão ainda.') + '</p>';
+        ? 'Ouvindo… aponte o celular para a ave cantando. As aves ouvidas vão ficando nesta lista.'
+        : 'Nenhuma ave ouvida ainda nesta sessão.') + '</p>';
       return;
     }
     let html = '';
     if (mun) {
-      html += '<p class="sub">Sugestões para <b>' + esc(mun) + '</b>' +
+      html += '<p class="sub">Aves ouvidas nesta sessão — <b>' + esc(mun) + '</b> (' +
+        acumuladas.length + '). Nada entra no registro sem você tocar em Adicionar.' +
         (ocultas ? ' · ' + ocultas + ' fora da lista do município (marque a caixa para ver)' : '') + '</p>';
     }
     html += visiveis.map(d => {
@@ -336,14 +359,25 @@
         '<i>' + esc(d.item.sci) + '</i>' +
         (mun && !d.noMunicipio ? '<div class="sub">Fora da lista de ' + esc(mun) + ' — confira com cuidado.</div>' : '') +
         (podeSer ? '<div class="sub">Pode ser também: ' + esc(podeSer) + ' (sem classe própria no modelo).</div>' : '') +
+        (d.via === 'confusao_local' && d.confusao ? '<div class="sub">' +
+          esc(d.confusao.aviso || ('O modelo ouviu como ' + d.confusao.pt + ' (' +
+            d.confusao.sci + '), que não tem registro em RR — aqui provavelmente é ' +
+            nome + '. Confira antes de adicionar.')) + '</div>' : '') +
+        metaSessao(d) +
         '<div class="acts"><button type="button" data-n="' + esc(nome) + '" data-p="' + pct +
         '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p)">' +
-        (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar sem sair') +
-        '</button></div></div>';
+        (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar') +
+        '</button>' +
+        (d.confusao && d.confusao.guianaPt
+          ? '<button type="button" data-n="' + esc(d.confusao.guianaPt) + '" data-p="' + pct +
+            '" data-s="' + esc(d.confusao.sci) +
+            '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
+            '＋ Adicionar como ' + esc(d.confusao.guianaPt) + ' 🇬🇾</button>' : '') +
+        btnExcluir(d) + '</div></div>';
     }).join('');
-    if (!visiveis.length) {
+    if (!visiveis.length && acumuladas.length) {
       html += '<p class="sub">Nada da lista de ' + esc(mun || 'Roraima') +
-        ' acima do limiar. Marque “mostrar também fora da lista” ou baixe o limiar.</p>';
+        ' na lista da sessão. Marque “mostrar também fora da lista do município” ou baixe o limiar.</p>';
     }
     if (foraGuiana && foraGuiana.length) {
       /* Fronteira Guiana: espécie do outro lado do Maú/Ireng ou do
@@ -358,11 +392,12 @@
             '<span class="status-badge">' + pct + '%</span> ' +
             '<i>' + esc(d.sci) + '</i>' +
             '<div class="sub">🇬🇾 Possível espécie da Guiana — ainda sem registro em RR, confira.</div>' +
+            metaSessao(d) +
             '<div class="acts"><button type="button" data-n="' + esc(nome) +
             '" data-p="' + pct + '" data-s="' + esc(d.sci) +
             '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
-            (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar sem sair') +
-            '</button></div></div>';
+            (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar') +
+            '</button>' + btnExcluir(d) + '</div></div>';
         }).join('');
     }
     if (foraDoCatalogo.length) {
@@ -378,12 +413,28 @@
             '<span class="status-badge">' + pct + '%</span> ' +
             '<i>' + esc(d.sci) + '</i>' +
             '<div class="sub">Fora do catálogo de Roraima — confira com cuidado.</div>' +
+            metaSessao(d) +
             '<div class="acts"><button type="button" data-n="' + esc(d.pt) +
             '" data-p="' + pct + '" data-s="' + esc(d.sci) +
             '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true)">' +
-            (addedSession.some(a => a.nome === d.pt) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar sem sair') +
-            '</button></div></div>';
+            (addedSession.some(a => a.nome === d.pt) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar') +
+            '</button>' + btnExcluir(d) + '</div></div>';
         }).join('');
+    }
+    const excluidas = session.excludedList();
+    if (excluidas.length) {
+      html += '<div class="acts" style="margin-top:10px"><button type="button" ' +
+        'onclick="cantoMostrarExcluidas()">' +
+        (showExcluded ? 'Esconder excluídas' : 'Mostrar excluídas') +
+        ' (' + excluidas.length + ')</button></div>';
+      if (showExcluded) {
+        html += excluidas.map(e =>
+          '<div class="catalog-entry"><b>' + esc(nomeDet(e.det)) + '</b> ' +
+          '<span class="status-badge">' + Math.round(e.maxConfidence * 100) + '%</span> ' +
+          '<div class="sub">Excluída nesta sessão — não volta mesmo se cantar de novo.</div>' +
+          '<div class="acts"><button type="button" data-k="' + esc(e.key) +
+          '" onclick="cantoRecuperar(this.dataset.k)">↩ Recuperar</button></div></div>').join('');
+      }
     }
     box.innerHTML = html;
   }
@@ -536,6 +587,28 @@
     renderSuggestions();
   };
 
+  window.cantoExcluir = function (key) {
+    if (session.exclude(key)) {
+      lastConfirm = '✕ Ave excluída da lista — não volta nesta sessão.';
+      renderAdded();
+    }
+    renderSuggestions();
+  };
+  window.cantoRecuperar = function (key) {
+    if (session.recover(key)) renderSuggestions();
+  };
+  window.cantoMostrarExcluidas = function () {
+    showExcluded = !showExcluded;
+    renderSuggestions();
+  };
+  window.cantoLimparLista = function () {
+    session.reset();
+    showExcluded = false;
+    lastConfirm = 'Lista da sessão limpa. As aves já adicionadas continuam na passarinhada.';
+    renderAdded();
+    renderSuggestions();
+  };
+
   function showProgress(loaded, total) {
     const bar = $('canto-progress');
     const txt = $('canto-progress-txt');
@@ -588,6 +661,8 @@
 
   function closeCanto() {
     sessionTripId = null;
+    session.reset();
+    showExcluded = false;
     stopListening();
     const modal = $('canto-modal');
     if (modal) modal.classList.add('hide');

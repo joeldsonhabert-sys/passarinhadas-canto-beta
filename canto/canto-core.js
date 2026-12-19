@@ -49,6 +49,26 @@
     'clibanornis rubiginosus': ['Clibanornis obscurus'],
   };
 
+  /* Confusões locais conhecidas em RR (veredito de campo de Joeldson):
+     espécie fora do catálogo que o modelo sugere no lugar de uma daqui.
+     Fim-fim (Euphonia chlorotica) não tem registro em RR; em Normandia,
+     em 2026-12-19, o modelo o sugeriu a 91% — o canto era, pela decisão
+     dele, do gaturamo-capim (Euphonia finschi). A sugestão passa a ser
+     o gaturamo-capim, com aviso do nome que o modelo ouviu, em vez de
+     entrar como fim-fim no registro. */
+  const CONFUSOES_LOCAIS = {
+    'euphonia chlorotica': { alvo: 'euphonia finschi' },
+    /* Corrupião-venezuelano (Icterus icterus, lista da Guiana): em
+       2026-12-19 o modelo chamou assim o joão-pinto/joão-pinto-amarelo
+       de Normandia. A sugestão principal passa a ser joão-pinto, com
+       aviso; a possibilidade Guiana NÃO é apagada — a tela oferece
+       adicionar como corrupião-venezuelano 🇬🇾 se ele julgar que é. */
+    'icterus icterus': { alvo: 'icterus croconotus', alternativaGuiana: true,
+      aviso: 'O modelo ouviu como corrupião-venezuelano; em Normandia ' +
+        'provavelmente é joão-pinto (ou joão-pinto-amarelo). Confira ' +
+        'antes de adicionar — se for mesmo o da Guiana, use o botão 🇬🇾.' },
+  };
+
   /* Fronteira Guiana (levantamento 2026-12-18, aprovado por Joeldson):
      espécies do Rupununi/Karasabai/Lethem e da mata do Maú/Ireng que NÃO
      estão no catálogo de RR, mas o modelo reconhece. Ganham selo próprio
@@ -153,6 +173,17 @@
       .map(sci => bySci.get(norm(sci)))
       .filter(Boolean)
       .filter(f => !item || norm(f.sci) !== norm(item.sci));
+    if (!item && CONFUSOES_LOCAIS[key]) {
+      const conf = CONFUSOES_LOCAIS[key];
+      const local = bySci.get(conf.alvo) || null;
+      if (local) {
+        const g = conf.alternativaGuiana ? guianaInfo(det.sci) : null;
+        return { ...det, item: local, via: 'confusao_local', podeSer: [],
+          guiana: null,
+          confusao: { pt: g ? g.pt : det.pt, sci: det.sci,
+            aviso: conf.aviso || null, guianaPt: g ? g.pt : null } };
+      }
+    }
     if (!item && filhas.length === 1) {
       // A mãe não está no catálogo e só há uma filha: a detecção é dela.
       // Ex.: Epinecrophylla haematonota (fora do catálogo desde a 1.5.16)
@@ -175,7 +206,7 @@
          município em item.municipios (ou uma filha sensu lato que tenha);
        - fora do catálogo nunca some em silêncio: vai para `foraDoCatalogo`
          (a UI mostra em seção separada, com o nome do modelo). */
-  function filterSuggestions(detections, munName, showOutside) {
+  function filterSuggestions(detections, munName, showOutside, sortMode) {
     const inMun = d => {
       if (!munName) return true;
       const muns = new Set();
@@ -191,14 +222,92 @@
         foraGuiana.push({ ...d, guiana: g, pt: g.pt });
       } else foraDoCatalogo.push(d);
     }
-    doCatalogo.sort((a, b) => b.confidence - a.confidence);
-    foraGuiana.sort((a, b) => b.confidence - a.confidence);
-    foraDoCatalogo.sort((a, b) => b.confidence - a.confidence);
+    const ordenar = arr => sortMode === 'chegada'
+      ? arr.sort((a, b) => ((a.sessao && a.sessao.order) || 0) - ((b.sessao && b.sessao.order) || 0))
+      : arr.sort((a, b) => b.confidence - a.confidence);
+    ordenar(doCatalogo);
+    // Mesma espécie duas vezes (ex.: gaturamo-capim exato e via fim-fim):
+    // fica só a detecção de maior confiança.
+    const vistos = new Set();
+    for (let i = 0; i < doCatalogo.length; i++) {
+      const k = norm(doCatalogo[i].item.sci);
+      if (vistos.has(k)) { doCatalogo.splice(i, 1); i--; } else vistos.add(k);
+    }
+    ordenar(foraGuiana);
+    ordenar(foraDoCatalogo);
     const visiveis = (munName && !showOutside)
       ? doCatalogo.filter(d => d.noMunicipio)
       : doCatalogo;
     const ocultas = doCatalogo.length - visiveis.length;
     return { visiveis, ocultas, foraGuiana, foraDoCatalogo };
+  }
+
+  /* ---------------- lista acumulada da sessão (estilo Merlin) ----------
+     Pedido de Joeldson (2026-12-19): a lista das aves ouvidas PERMANECE
+     enquanto identifica, e cada ave tem Adicionar ou Excluir — nada
+     entra no registro sem ele tocar em Adicionar (curadoria, diferente
+     do Merlin/eBird). Detecção repetida não duplica: atualiza confiança
+     máxima, nº de vezes ouvida e horário da última. Excluída não volta
+     nesta sessão, mesmo detectada de novo; dá para recuperar. */
+  function identityKey(det) {
+    if (det.item) return 'cat:' + norm(det.item.sci);
+    return 'fora:' + norm(det.sci);
+  }
+
+  class SessionList {
+    constructor() { this.reset(); }
+    reset() { this.entries = new Map(); this.seq = 0; }
+    add(detections, now) {
+      const t = now || Date.now();
+      for (const det of detections || []) {
+        const key = identityKey(det);
+        const e = this.entries.get(key);
+        if (!e) {
+          this.entries.set(key, { key, det, maxConfidence: det.confidence,
+            lastConfidence: det.confidence, count: 1, firstAt: t, lastAt: t,
+            order: this.seq++, excluded: false });
+        } else {
+          e.count++;
+          e.lastAt = t;
+          e.lastConfidence = det.confidence;
+          if (det.confidence >= e.maxConfidence) {
+            e.maxConfidence = det.confidence;
+            const confusao = det.confusao || e.det.confusao;
+            e.det = { ...det, confusao };
+          } else if (det.confusao && !e.det.confusao) {
+            e.det = { ...e.det, confusao: det.confusao };
+          }
+          /* excluída continua excluída: não volta nesta sessão */
+        }
+      }
+      return this.list();
+    }
+    exclude(key) {
+      const e = this.entries.get(key);
+      if (e) e.excluded = true;
+      return !!e;
+    }
+    recover(key) {
+      const e = this.entries.get(key);
+      if (e) e.excluded = false;
+      return !!e;
+    }
+    list(sortMode) {
+      const arr = [...this.entries.values()].filter(e => !e.excluded);
+      return sortMode === 'chegada'
+        ? arr.sort((a, b) => a.order - b.order)
+        : arr.sort((a, b) => b.maxConfidence - a.maxConfidence);
+    }
+    excludedList() {
+      return [...this.entries.values()].filter(e => e.excluded)
+        .sort((a, b) => a.order - b.order);
+    }
+    /* Detecções prontas para filterSuggestions, com a confiança máxima
+       da sessão e os metadados (vezes ouvida, última, ordem). */
+    detections(sortMode) {
+      return this.list(sortMode).map(e => ({ ...e.det,
+        confidence: e.maxConfidence, sessao: e }));
+    }
   }
 
   /* ---------------- pooling (padrão BirdNET Live / PWA oficial) -------- */
@@ -270,5 +379,5 @@
     }
   }
 
-  return { norm, SYNONYMS, SENSU_LATO, GUIANA, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, Pooler, POOLING };
+  return { norm, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, Pooler, POOLING };
 });
