@@ -327,6 +327,29 @@
     '" onclick="cantoExcluir(this.dataset.k)">✕ Excluir</button>';
   const nomeDet = d => d.item ? d.item.pt : (d.guiana ? d.guiana.pt : d.pt);
 
+  /* Foto da ave ao lado do nome (beta-canto8): foto de Joeldson (WikiAves)
+     primeiro; depois foto livre do Wikimedia Commons com crédito. Baixa sob
+     demanda quando a ave aparece e o service worker guarda em cache para o
+     offline. Sem internet e sem cache, fica o espaço reservado e a lista
+     não quebra. */
+  function fotoHtml(sci, nome) {
+    const mapa = window.CantoFotos || {};
+    let f = mapa[Core.norm(sci)];
+    if (!f && Core.SYNONYMS[Core.norm(sci)]) f = mapa[Core.SYNONYMS[Core.norm(sci)]];
+    if (!f) return '';
+    const credito = f[1] || 'Foto: Joeldson Habert (WikiAves)';
+    return '<div style="flex:0 0 96px">' +
+      '<div style="width:96px;height:72px;border-radius:8px;background:var(--line,#ddd);overflow:hidden">' +
+      '<img src="' + esc(f[0]) + '" alt="' + esc(nome) + '" loading="lazy" ' +
+      'style="width:96px;height:72px;object-fit:cover;display:block" ' +
+      'onerror="this.style.display=\'none\'"></div>' +
+      '<div style="font-size:9px;line-height:1.25;opacity:.75;margin-top:2px">' +
+      esc(credito) + '</div></div>';
+  }
+  const abreEntry = (sci, nome) =>
+    '<div class="catalog-entry" style="display:flex;gap:10px;align-items:flex-start">' +
+    fotoHtml(sci, nome) + '<div style="flex:1;min-width:0">';
+
   function renderSuggestions() {
     const box = $('canto-results');
     if (!box) return;
@@ -352,7 +375,7 @@
       const pct = Math.round(d.confidence * 100);
       const nome = d.item.pt;
       const podeSer = (d.podeSer || []).map(f => f.pt).join(', ');
-      return '<div class="catalog-entry"><b>' + esc(nome) + '</b> ' +
+      return abreEntry(d.item.sci, nome) + '<b>' + esc(nome) + '</b> ' +
         '<span class="status-badge">' + pct + '%</span> ' +
         '<i>' + esc(d.item.sci) + '</i>' +
         (mun && !d.noMunicipio ? '<div class="sub">Fora da lista de ' + esc(mun) + ' — confira com cuidado.</div>' : '') +
@@ -371,7 +394,7 @@
             '" data-s="' + esc(d.confusao.sci) +
             '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
             '＋ Adicionar como ' + esc(d.confusao.guianaPt) + ' 🇬🇾</button>' : '') +
-        btnExcluir(d) + '</div></div>';
+        btnExcluir(d) + '</div></div></div>';
     }).join('');
     if (!visiveis.length && acumuladas.length) {
       html += '<p class="sub">Nada da lista de ' + esc(mun || 'Roraima') +
@@ -386,7 +409,7 @@
         foraGuiana.map(d => {
           const pct = Math.round(d.confidence * 100);
           const nome = d.guiana.pt;
-          return '<div class="catalog-entry"><b>' + esc(nome) + '</b> ' +
+          return abreEntry(d.sci, nome) + '<b>' + esc(nome) + '</b> ' +
             '<span class="status-badge">' + pct + '%</span> ' +
             '<i>' + esc(d.sci) + '</i>' +
             '<div class="sub">🇬🇾 Possível espécie da Guiana — ainda sem registro em RR, confira.</div>' +
@@ -395,7 +418,7 @@
             '" data-p="' + pct + '" data-s="' + esc(d.sci) +
             '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
             (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar') +
-            '</button>' + btnExcluir(d) + '</div></div>';
+            '</button>' + btnExcluir(d) + '</div></div></div>';
         }).join('');
     }
     if (foraDoCatalogo.length) {
@@ -407,7 +430,7 @@
         '(pode ser espécie ainda sem registro — dá para adicionar e confirmar depois):</p>' +
         foraDoCatalogo.map(d => {
           const pct = Math.round(d.confidence * 100);
-          return '<div class="catalog-entry"><b>' + esc(d.pt) + '</b> ' +
+          return abreEntry(d.sci, d.pt) + '<b>' + esc(d.pt) + '</b> ' +
             '<span class="status-badge">' + pct + '%</span> ' +
             '<i>' + esc(d.sci) + '</i>' +
             '<div class="sub">Fora do catálogo de Roraima — confira com cuidado.</div>' +
@@ -416,7 +439,7 @@
             '" data-p="' + pct + '" data-s="' + esc(d.sci) +
             '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true)">' +
             (addedSession.some(a => a.nome === d.pt) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar') +
-            '</button>' + btnExcluir(d) + '</div></div>';
+            '</button>' + btnExcluir(d) + '</div></div></div>';
         }).join('');
     }
     const excluidas = session.excludedList();

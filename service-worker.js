@@ -1,7 +1,8 @@
 // Passarinhadas - Service Worker v11 (zoom do mapa de escolha do ponto até o detalhe, versão 1.2.0)
-const CACHE = 'passarinhadas-beta-canto-v7';
-const KEEP = [CACHE, 'passarinhadas-canto-modelos-v1'];
-const CORE = ['./', './index.html', './manifest.json', './canto/canto-core.js','./canto/canto.js','./canto/canto-worker.js'];
+const CACHE = 'passarinhadas-beta-canto-v8';
+const FOTOS = 'passarinhadas-canto-fotos-v1';
+const KEEP = [CACHE, 'passarinhadas-canto-modelos-v1', FOTOS];
+const CORE = ['./', './index.html', './manifest.json', './canto/canto-core.js','./canto/fotos.js','./canto/canto.js','./canto/canto-worker.js'];
 const ORT_RUNTIME = [
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort.wasm.min.mjs',
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort-wasm-simd-threaded.mjs',
@@ -27,10 +28,13 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (e.request.method !== 'GET') return;
+  const ehFoto = /(^|\.)wikimedia\.org$/.test(url.hostname) ||
+    url.hostname === 's3.amazonaws.com';
+  const destino = ehFoto ? FOTOS : CACHE;
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((cached) => cached || fetch(e.request).then((res) => {
       const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+      caches.open(destino).then((c) => c.put(e.request, copy));
       return res;
     }).catch(() => e.request.mode === 'navigate' ? caches.match('./index.html') : Response.error()))
   );
