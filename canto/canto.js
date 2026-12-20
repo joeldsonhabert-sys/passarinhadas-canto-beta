@@ -320,7 +320,8 @@
       String(d.getMinutes()).padStart(2, '0');
   };
   const metaSessao = d => d.sessao
-    ? '<div class="sub">ouvida ' + d.sessao.count + '× · última às ' +
+    ? '<div class="sub">ouvida em ' + d.sessao.count +
+      (d.sessao.count === 1 ? ' momento' : ' momentos') + ' · última às ' +
       hora(d.sessao.lastAt) + ' · confiança máxima ' +
       Math.round(d.sessao.maxConfidence * 100) + '%</div>' : '';
   const btnExcluir = d => '<button type="button" data-k="' + esc(d.sessao.key) +

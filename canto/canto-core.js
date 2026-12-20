@@ -247,8 +247,18 @@
      enquanto identifica, e cada ave tem Adicionar ou Excluir — nada
      entra no registro sem ele tocar em Adicionar (curadoria, diferente
      do Merlin/eBird). Detecção repetida não duplica: atualiza confiança
-     máxima, nº de vezes ouvida e horário da última. Excluída não volta
-     nesta sessão, mesmo detectada de novo; dá para recuperar. */
+     máxima e horário da última. Excluída não volta nesta sessão, mesmo
+     detectada de novo; dá para recuperar.
+
+     "Ouvida em N momentos" conta EPISÓDIOS de canto, não análises
+     (correção beta-canto11, relato de Joeldson em 2026-12-20: o pássaro
+     cantava uma vez, parava, e a contagem seguia 5×, 6×, 7×...).
+     Cada análise roda a cada ~1,1 s sobre janela de 3 s, e o pooling
+     segura o canto por várias análises — contar análise infla. Então
+     count só sobe quando a espécie volta a ser detectada depois de
+     EPISODE_GAP_MS sem nenhuma detecção dela: canto único ou contínuo
+     = 1 momento; cantos separados por silêncio = vários momentos. */
+  const EPISODE_GAP_MS = 6000;
   function identityKey(det) {
     if (det.item) return 'cat:' + norm(det.item.sci);
     return 'fora:' + norm(det.sci);
@@ -267,7 +277,10 @@
             lastConfidence: det.confidence, count: 1, firstAt: t, lastAt: t,
             order: this.seq++, excluded: false });
         } else {
-          e.count++;
+          /* Novo episódio só após silêncio de verdade sem a espécie;
+             detecção contínua (janelas sobrepostas/pooling do mesmo
+             canto) atualiza confiança e horário sem inflar a contagem. */
+          if (t - e.lastAt >= EPISODE_GAP_MS) e.count++;
           e.lastAt = t;
           e.lastConfidence = det.confidence;
           if (det.confidence >= e.maxConfidence) {
@@ -410,5 +423,5 @@
     return out;
   }
 
-  return { norm, adaptiveHopS, resample, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, Pooler, POOLING };
+  return { norm, adaptiveHopS, resample, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, EPISODE_GAP_MS, Pooler, POOLING };
 });
