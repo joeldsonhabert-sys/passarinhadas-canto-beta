@@ -350,6 +350,144 @@
     '<div class="catalog-entry" style="display:flex;gap:10px;align-items:flex-start">' +
     fotoHtml(sci, nome) + '<div style="flex:1;min-width:0">';
 
+  /* Baixar de uma vez as fotos do município para o offline (beta-canto10,
+     pedido após o teste de 2026-12-20: no modo avião só aparecia a foto
+     já baixada antes). O que já está no cache de fotos é pulado, então
+     interromper e tocar de novo retoma sem recomeçar do zero. */
+  const FOTOS_CACHE = 'passarinhadas-canto-fotos-v1';
+  let fotosBaixando = false, fotosAbort = null;
+
+  function fotoDaEspecie(sci) {
+    const mapa = window.CantoFotos || {};
+    let f = mapa[Core.norm(sci)];
+    if (!f && Core.SYNONYMS[Core.norm(sci)]) f = mapa[Core.SYNONYMS[Core.norm(sci)]];
+    return f || null;
+  }
+
+  function fotosDoMunicipio() {
+    const mun = currentMun();
+    const todas = typeof catalogItems === 'function' ? catalogItems() : [];
+    const especies = mun ? todas.filter(b => (b.municipios || []).includes(mun)) : todas;
+    const porUrl = new Map();
+    let semFoto = 0;
+    for (const b of especies) {
+      const f = fotoDaEspecie(b.sci);
+      if (!f) { semFoto++; continue; }
+      if (!porUrl.has(f[0])) porUrl.set(f[0], { url: f[0], bytes: f[2] || 0, nome: b.pt });
+    }
+    const fotos = [...porUrl.values()];
+    return { mun, totalEspecies: especies.length, semFoto, fotos,
+      totalBytes: fotos.reduce((s, f) => s + f.bytes, 0) };
+  }
+
+  async function fotosGuardadas(fotos) {
+    const guardadas = new Set();
+    if (!('caches' in window)) return guardadas;
+    try {
+      const cache = await caches.open(FOTOS_CACHE);
+      for (const f of fotos) {
+        if (await cache.match(f.url).catch(() => null)) guardadas.add(f.url);
+      }
+    } catch { /* sem cache: conta zero */ }
+    return guardadas;
+  }
+
+  async function atualizarBotaoFotos() {
+    const btn = $('canto-fotos-btn'), txt = $('canto-fotos-txt');
+    if (!btn || fotosBaixando) return;
+    const { mun, totalEspecies, semFoto, fotos, totalBytes } = fotosDoMunicipio();
+    const guardadas = await fotosGuardadas(fotos);
+    const faltam = fotos.filter(f => !guardadas.has(f.url));
+    const faltamBytes = faltam.reduce((s, f) => s + f.bytes, 0);
+    const onde = mun || 'Roraima (catálogo inteiro)';
+    if (!fotos.length) {
+      btn.textContent = '⬇ Baixar fotos das aves de ' + onde + ' para usar offline';
+      btn.disabled = true;
+      if (txt) txt.textContent = 'Nenhuma foto mapeada para ' + onde + ' ainda.';
+      return;
+    }
+    btn.disabled = !faltam.length;
+    btn.textContent = faltam.length
+      ? '⬇ Baixar fotos das aves de ' + onde + ' para usar offline (' +
+        faltam.length + ' fotos, ~' + mb(faltamBytes) + ')'
+      : '✓ Fotos de ' + onde + ' já baixadas para usar offline';
+    if (txt) txt.textContent = guardadas.size + ' de ' + fotos.length +
+      ' fotos já guardadas neste aparelho' +
+      (semFoto ? ' · ' + semFoto + ' das ' + totalEspecies + ' espécies ainda sem foto' : '') +
+      (faltam.length ? ' · pacote completo ~' + mb(totalBytes) + ', falta baixar ~' + mb(faltamBytes) : '') + '.';
+  }
+
+  window.cantoPararFotos = function () {
+    if (fotosAbort) fotosAbort.abort();
+  };
+
+  window.cantoBaixarFotos = async function () {
+    if (fotosBaixando) return;
+    const btn = $('canto-fotos-btn'), cancel = $('canto-fotos-cancel');
+    const bar = $('canto-fotos-progress'), txt = $('canto-fotos-txt');
+    const { mun, fotos } = fotosDoMunicipio();
+    const onde = mun || 'Roraima';
+    if (!navigator.onLine) {
+      if (txt) txt.textContent = 'Sem internet agora. Conecte-se (de preferência no Wi-Fi) e toque de novo para baixar as fotos de ' + onde + '.';
+      return;
+    }
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+    const guardadas = await fotosGuardadas(fotos);
+    const faltam = fotos.filter(f => !guardadas.has(f.url));
+    if (!faltam.length) { atualizarBotaoFotos(); return; }
+    const totalBytes = faltam.reduce((s, f) => s + f.bytes, 0);
+    fotosBaixando = true;
+    fotosAbort = new AbortController();
+    if (btn) btn.disabled = true;
+    if (cancel) cancel.classList.remove('hide');
+    if (bar) { bar.classList.remove('hide'); bar.max = faltam.length; bar.value = 0; }
+    let feitas = 0, baixados = 0, falhas = 0, proxima = 0;
+    const mostrar = () => {
+      if (bar) bar.value = feitas;
+      if (txt) txt.textContent = 'Baixando fotos de ' + onde + ': ' + feitas + '/' +
+        faltam.length + ' · ' + mb(baixados) + ' de ~' + mb(totalBytes) +
+        (falhas ? ' · ' + falhas + ' falharam (toque de novo para tentar só as que faltam)' : '');
+    };
+    mostrar();
+    let cache = null;
+    try { cache = 'caches' in window ? await caches.open(FOTOS_CACHE) : null; } catch { cache = null; }
+    async function trabalhador() {
+      while (proxima < faltam.length && !fotosAbort.signal.aborted) {
+        const f = faltam[proxima++];
+        try {
+          const res = await fetch(f.url, { mode: 'no-cors', signal: fotosAbort.signal });
+          if (cache && !(await cache.match(f.url).catch(() => null))) {
+            await cache.put(f.url, res.clone());
+          }
+          if (cache && !(await cache.match(f.url).catch(() => null))) falhas++;
+          else baixados += f.bytes;
+        } catch (err) {
+          if (!fotosAbort.signal.aborted) falhas++;
+        }
+        feitas++;
+        mostrar();
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    const interrompido = fotosAbort.signal.aborted;
+    fotosBaixando = false;
+    fotosAbort = null;
+    if (cancel) cancel.classList.add('hide');
+    if (bar) bar.classList.add('hide');
+    if (btn) btn.disabled = false;
+    await atualizarBotaoFotos();
+    if (txt && (interrompido || falhas)) {
+      txt.textContent = (interrompido
+        ? 'Download interrompido. ' : 'Download terminou com ' + falhas + ' falhas. ') +
+        txt.textContent + ' Toque no botão de novo para continuar de onde parou.';
+    } else if (txt) {
+      txt.textContent = '✓ Fotos de ' + onde + ' guardadas: ' + txt.textContent;
+    }
+    renderSuggestions();
+  };
+
   function renderSuggestions() {
     const box = $('canto-results');
     if (!box) return;
@@ -665,6 +803,7 @@
     if (!modal) return;
     modal.classList.remove('hide');
     renderAdded();
+    atualizarBotaoFotos();
     if (workerReady) { setState(state === 'listening' ? 'listening' : 'ready'); renderSuggestions(); return; }
     if (await packageCached()) {
       setState('downloading');
