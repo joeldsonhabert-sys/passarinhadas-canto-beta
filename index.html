@@ -306,7 +306,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </section>
 </div>
 
-<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto11</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button></footer>
+<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto12</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button></footer>
 
 <div id="lb" class="hide" onclick="closeZoom()" role="dialog" aria-label="Foto ampliada"><img id="lbi" alt=""></div>
 
@@ -348,8 +348,12 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
     <div class="acts">
       <button type="button" id="canto-download" class="pri" onclick="cantoDownload()">Baixar pacote de identificação</button>
       <button type="button" id="canto-listen" class="pri hide" onclick="cantoToggleListen()">Ouvir o canto</button>
+      <button type="button" id="canto-arquivo-btn" class="hide" onclick="cantoEscolherArquivo()">📁 Analisar gravação</button>
+      <button type="button" id="canto-arquivo-cancel" class="hide" onclick="cantoPararArquivo()">✕ Interromper análise</button>
+      <input type="file" id="canto-arquivo" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" class="hide" onchange="cantoArquivoEscolhido(this)">
       <button type="button" onclick="closeCanto()">Fechar</button>
     </div>
+    <div id="canto-arquivo-txt" class="sub" role="status" aria-live="polite" style="margin-top:6px"></div>
     <div id="canto-fotos-wrap" style="margin-top:10px">
       <div class="acts">
         <button type="button" id="canto-fotos-btn" onclick="cantoBaixarFotos()">⬇ Baixar fotos das aves para usar offline</button>
@@ -572,7 +576,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const APP_VERSION="1.5.17-beta-canto11";
+const APP_VERSION="1.5.17-beta-canto12";
 document.getElementById("app-version").textContent=APP_VERSION;
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const UFS="AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");

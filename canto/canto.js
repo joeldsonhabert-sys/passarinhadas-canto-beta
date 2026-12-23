@@ -37,6 +37,7 @@
   let audioCtx = null, stream = null, workletNode = null, scriptNode = null;
   let ring = null, ringRate = SR, written = 0, nextEnd = 0, startedAt = 0;
   let pooler = null, lastDetections = [];
+  let arquivoCancelado = false, analisandoArquivo = false;
   /* Lista acumulada da sessão (estilo Merlin com curadoria, pedido de
      Joeldson em 2026-12-19): as aves ouvidas permanecem na lista e
      nada entra no registro sem tocar em Adicionar; Excluir tira e ela
@@ -286,7 +287,7 @@
     worker.postMessage({ type: 'run', id, audio }, [audio.buffer]);
   }
 
-  function onScores(scores, t, ms) {
+  function onScores(scores, t, ms, quandoMs) {
     const threshold = parseFloat($('canto-threshold').value) || 0.35;
     const found = pooler.push(scores, t, { threshold, multipliers, topK: 10 });
     const bySci = Core.buildCatalogIndex(
@@ -300,11 +301,108 @@
         pt: (namesPt && namesPt[d.index]) || labels[d.index][1],
         confidence: d.confidence,
       }, bySci));
-    session.add(lastDetections, Date.now());
+    session.add(lastDetections, quandoMs || Date.now());
     const el = $('canto-ms');
     if (el) el.textContent = 'Última análise: ' + (ms / 1000).toFixed(1).replace('.', ',') + ' s · nova análise a cada ~' + hopS.toFixed(1).replace('.', ',') + ' s';
     renderSuggestions();
   }
+
+  /* ---------------- analisar gravação ----------------------------------
+     Pedido de Joeldson (2026-12-22): gravar o canto (Field Recorder) e
+     anexar no identificador. Roda o mesmo modelo, offline, sobre o
+     arquivo: janelas de 3 s a cada 1 s, mesma lista acumulada, mesmos
+     botões Adicionar/Excluir. A gravação não ensina o modelo — ela é
+     analisada como se estivesse cantando agora. Nada é enviado. */
+  function runWindow(audio) {
+    return new Promise((resolve, reject) => {
+      const id = ++runId;
+      const onMsg = e => {
+        const m = e.data;
+        if (m.id !== id) return;
+        worker.removeEventListener('message', onMsg);
+        if (m.type === 'result') resolve(m);
+        else reject(new Error(m.error || 'erro na análise'));
+      };
+      worker.addEventListener('message', onMsg);
+      worker.postMessage({ type: 'run', id, audio }, [audio.buffer]);
+    });
+  }
+  const fmtDur = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+
+  async function analisarArquivo(file) {
+    const txt = $('canto-arquivo-txt');
+    const btnCancel = $('canto-arquivo-cancel');
+    const dizer = m => { if (txt) txt.textContent = m; };
+    if (!file) return;
+    if (!workerReady) {
+      dizer('Baixe primeiro o pacote de identificação (botão acima); depois escolha a gravação de novo.');
+      return;
+    }
+    if (analisandoArquivo) return;
+    if (state === 'listening') stopListening();
+    analisandoArquivo = true;
+    arquivoCancelado = false;
+    if (btnCancel) btnCancel.classList.remove('hide');
+    try {
+      dizer('Abrindo “' + file.name + '”…');
+      const buf = await file.arrayBuffer();
+      let ctx;
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR }); }
+      catch { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+      let decoded;
+      try { decoded = await ctx.decodeAudioData(buf); }
+      finally { ctx.close().catch(() => {}); }
+      const dur = decoded.duration;
+      if (dur > 600) {
+        dizer('Gravação de ' + fmtDur(dur) + ' — longa demais para analisar de uma vez no celular. ' +
+          'Recorte o trecho do canto (até 10 minutos) e escolha de novo.');
+        return;
+      }
+      const canais = [];
+      for (let c = 0; c < decoded.numberOfChannels; c++) canais.push(decoded.getChannelData(c));
+      let mono = Core.mixMono(canais);
+      if (decoded.sampleRate !== SR) mono = Core.resample(mono, decoded.sampleRate, SR);
+      const starts = Core.janelasArquivo(dur, WINDOW_S, 1);
+      pooler = new Core.Pooler();
+      lastDetections = [];
+      const base = Date.now();
+      const winLen = WINDOW_S * SR;
+      for (let i = 0; i < starts.length; i++) {
+        if (arquivoCancelado) {
+          dizer('Análise interrompida em ' + fmtDur(starts[i]) + ' de ' + fmtDur(dur) +
+            '. O que já foi ouvido continua na lista abaixo.');
+          return;
+        }
+        dizer('Analisando “' + file.name + '” (' + fmtDur(dur) + '): trecho ' +
+          fmtDur(starts[i]) + ' de ' + fmtDur(dur) + ' — ' + (i + 1) + '/' + starts.length + '…');
+        const audio = new Float32Array(winLen);
+        const ini = Math.floor(starts[i] * SR);
+        audio.set(mono.subarray(ini, Math.min(mono.length, ini + winLen)));
+        const m = await runWindow(audio);
+        /* instante sintético = posição na gravação, para a contagem por
+           episódios medir o silêncio do arquivo, não o relógio */
+        onScores(m.scores, starts[i], m.ms, base + starts[i] * 1000);
+      }
+      dizer('Pronto: “' + file.name + '” (' + fmtDur(dur) + ') analisada. ' +
+        'As aves ouvidas estão na lista abaixo — nada entra no registro sem tocar em Adicionar.');
+    } catch (err) {
+      dizer('Não consegui analisar esta gravação: ' + err.message +
+        '. Formatos que o celular costuma abrir: WAV, MP3, M4A e OGG.');
+    } finally {
+      analisandoArquivo = false;
+      if (btnCancel) btnCancel.classList.add('hide');
+      const input = $('canto-arquivo');
+      if (input) input.value = '';
+    }
+  }
+  window.cantoEscolherArquivo = function () {
+    const input = $('canto-arquivo');
+    if (input) input.click();
+  };
+  window.cantoArquivoEscolhido = function (input) {
+    analisarArquivo(input && input.files && input.files[0]);
+  };
+  window.cantoPararArquivo = function () { arquivoCancelado = true; };
 
   /* ---------------- tela ------------------------------------------------- */
   function currentMun() {
@@ -781,6 +879,8 @@
     const msg = $('canto-msg');
     const btnDownload = $('canto-download');
     const btnListen = $('canto-listen');
+    const btnArquivo = $('canto-arquivo-btn');
+    if (btnArquivo) btnArquivo.classList.toggle('hide', !(next === 'ready' || next === 'listening'));
     const prog = $('canto-progress-wrap');
     if (!msg) return;
     if (prog) prog.classList.toggle('hide', next !== 'downloading');
@@ -794,7 +894,7 @@
       next === 'idle' ? 'Para identificar pelo canto, baixe uma vez o pacote (' + mb(TOTAL_BYTES) +
         ', de preferência no Wi-Fi). Depois funciona sem internet, e o áudio é analisado no próprio aparelho.' :
       next === 'downloading' ? 'Baixando… não feche esta tela.' :
-      next === 'ready' ? 'Pacote pronto. Toque em “Ouvir o canto” perto da ave cantando.' :
+      next === 'ready' ? 'Pacote pronto. Toque em “Ouvir o canto” perto da ave cantando, ou em “Analisar gravação” para anexar um canto gravado (ex.: do Field Recorder).' :
       next === 'listening' ? 'Ouvindo… análise a cada ~1 segundo.' :
       (message || 'Algo deu errado.');
   }
@@ -821,6 +921,7 @@
   }
 
   function closeCanto() {
+    arquivoCancelado = true;
     sessionTripId = null;
     session.reset();
     showExcluded = false;

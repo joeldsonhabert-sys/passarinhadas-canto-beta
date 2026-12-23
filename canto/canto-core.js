@@ -59,14 +59,16 @@
   const CONFUSOES_LOCAIS = {
     'euphonia chlorotica': { alvo: 'euphonia finschi' },
     /* Corrupião-venezuelano (Icterus icterus, lista da Guiana): em
-       2026-12-19 o modelo chamou assim o joão-pinto/joão-pinto-amarelo
-       de Normandia. A sugestão principal passa a ser joão-pinto, com
-       aviso; a possibilidade Guiana NÃO é apagada — a tela oferece
-       adicionar como corrupião-venezuelano 🇬🇾 se ele julgar que é. */
+       2026-12-19 o modelo chamou assim o joão-pinto de Normandia.
+       Veredito de Joeldson (2026-12-22): o corrupião-venezuelano é
+       diferente — quando o identificador marcar, a tela já põe como
+       joão-pinto (título, foto e adicionar principal), com aviso curto
+       e discreto, sem destacar o nome do corrupião. A possibilidade
+       Guiana NÃO é apagada — botão secundário oferece adicionar como
+       corrupião-venezuelano 🇬🇾 se ele julgar que é. */
     'icterus icterus': { alvo: 'icterus croconotus', alternativaGuiana: true,
-      aviso: 'O modelo ouviu como corrupião-venezuelano; em Normandia ' +
-        'provavelmente é joão-pinto (ou joão-pinto-amarelo). Confira ' +
-        'antes de adicionar — se for mesmo o da Guiana, use o botão 🇬🇾.' },
+      aviso: 'Confira antes de adicionar — se for mesmo o da Guiana, ' +
+        'use o botão 🇬🇾.' },
   };
 
   /* Fronteira Guiana (levantamento 2026-12-18, aprovado por Joeldson):
@@ -423,5 +425,32 @@
     return out;
   }
 
-  return { norm, adaptiveHopS, resample, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, EPISODE_GAP_MS, Pooler, POOLING };
+  /* Analisar gravação (pedido de Joeldson, 2026-12-22: gravar o
+     joão-pinto no Field Recorder e anexar no identificador). Janelas
+     de 3 s a cada 1 s, igual à escuta ao vivo, para o pooling e a
+     contagem por episódios se comportarem do mesmo jeito. Gravação
+     mais curta que 3 s vira uma janela só (completada com silêncio
+     na hora de montar o áudio). */
+  function janelasArquivo(duracaoS, janelaS, passoS) {
+    const janela = janelaS || 3, passo = passoS || 1;
+    if (!duracaoS || duracaoS <= janela) return [0];
+    const starts = [];
+    for (let t = 0; t + janela <= duracaoS + 1e-9; t += passo) starts.push(Math.round(t * 1000) / 1000);
+    /* garante a cauda: se sobrou trecho sem janela, ancora a última no fim */
+    const fim = duracaoS - janela;
+    if (starts[starts.length - 1] < fim - 1e-9) starts.push(Math.round(fim * 1000) / 1000);
+    return starts;
+  }
+  /* Mistura os canais para mono (Field Recorder pode gravar estéreo):
+     média dos canais, sem estourar. */
+  function mixMono(canais) {
+    if (!canais || !canais.length) return new Float32Array(0);
+    if (canais.length === 1) return canais[0];
+    const n = Math.min(...canais.map(c => c.length));
+    const out = new Float32Array(n);
+    for (const c of canais) for (let i = 0; i < n; i++) out[i] += c[i] / canais.length;
+    return out;
+  }
+
+  return { norm, adaptiveHopS, resample, janelasArquivo, mixMono, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, EPISODE_GAP_MS, Pooler, POOLING };
 });
