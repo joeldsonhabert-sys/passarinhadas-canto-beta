@@ -69,6 +69,29 @@
     'icterus icterus': { alvo: 'icterus croconotus', alternativaGuiana: true,
       aviso: 'Confira antes de adicionar — se for mesmo o da Guiana, ' +
         'use o botão 🇬🇾.' },
+    /* Jandaia-amarela (Aratinga solstitialis): em 2026-12-25, numa
+       gravação que Joeldson confirmou ser dela, o modelo sugeriu
+       Aratinga nenday a 86% e jandaia-de-testa-vermelha
+       (A. auricapillus) a 70% em 3 momentos. As duas sugestões
+       passam a entrar direto como jandaia-amarela, com aviso do
+       nome que o modelo ouviu para ele conferir antes de adicionar. */
+    'aratinga nenday': { alvo: 'aratinga solstitialis' },
+    'aratinga auricapillus': { alvo: 'aratinga solstitialis' },
+    /* Casaca-de-couro-amarelo (Furnarius leucopus): em outra
+       gravação analisada em 2026-12-25, o modelo sugeriu joão-de-barro
+       (F. rufus) a 74%. Veredito de Joeldson: aqui ele está
+       confundindo o casaca-de-couro-amarelo com o joão-de-barro.
+       A sugestão entra como casaca-de-couro-amarelo, com aviso. */
+    'furnarius rufus': { alvo: 'furnarius leucopus' },
+    /* Sabiá-barranco (Turdus leucomelas): em 2026-12-25 Joeldson
+       relatou que o identificador acerta o sabiá-barranco, mas
+       também o sugere como tordo-pardo (T. grayi, América Central
+       ao norte da Colômbia, fora do catálogo de RR). Veredito dele:
+       é o sabiá-barranco. A sugestão de tordo-pardo entra direto
+       como sabiá-barranco, com aviso; se o modelo também acertar
+       o nome exato na mesma sessão, as duas linhas se fundem na
+       maior confiança, sem duplicar. */
+    'turdus grayi': { alvo: 'turdus leucomelas' },
   };
 
   /* Fronteira Guiana (levantamento 2026-12-18, aprovado por Joeldson):
