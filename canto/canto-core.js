@@ -65,10 +65,10 @@
        joão-pinto (título, foto e adicionar principal), com aviso curto
        e discreto, sem destacar o nome do corrupião. A possibilidade
        Guiana NÃO é apagada — botão secundário oferece adicionar como
-       corrupião-venezuelano 🇬🇾 se ele julgar que é. */
+       corrupião-venezuelano se ele julgar que é (sem bandeira desde a beta-canto14). */
     'icterus icterus': { alvo: 'icterus croconotus', alternativaGuiana: true,
-      aviso: 'Confira antes de adicionar — se for mesmo o da Guiana, ' +
-        'use o botão 🇬🇾.' },
+      aviso: 'Confira antes de adicionar — se for mesmo a espécie de fora, ' +
+        'use o botão abaixo.' },
     /* Jandaia-amarela (Aratinga solstitialis): em 2026-12-25, numa
        gravação que Joeldson confirmou ser dela, o modelo sugeriu
        Aratinga nenday a 86% e jandaia-de-testa-vermelha
@@ -243,8 +243,14 @@
     for (const d of detections || []) {
       if (d.item) doCatalogo.push({ ...d, noMunicipio: inMun(d) });
       else if (d.guiana || guianaInfo(d.sci)) {
+        /* A lista de fronteira segue valendo só para dar nome em
+           português (e foto) à ave de fora. Na tela não há mais selo
+           nem seção da Guiana (decisão de Joeldson, 2026-12-25): ave
+           fora do catálogo pode vir da Guiana, da Venezuela ou de
+           outro lugar, então cai tudo em "fora do catálogo de
+           Roraima", sem cravar origem. */
         const g = d.guiana || guianaInfo(d.sci);
-        foraGuiana.push({ ...d, guiana: g, pt: g.pt });
+        foraDoCatalogo.push({ ...d, guiana: g, pt: g.pt });
       } else foraDoCatalogo.push(d);
     }
     const ordenar = arr => sortMode === 'chegada'

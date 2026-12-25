@@ -437,17 +437,65 @@
     if (!f && Core.SYNONYMS[Core.norm(sci)]) f = mapa[Core.SYNONYMS[Core.norm(sci)]];
     if (!f) return '';
     const credito = f[1] || 'Foto: Joeldson Habert (WikiAves)';
+    /* Tocar na foto amplia (pedido de Joeldson, 2026-12-25, como no
+       Merlin): abre a foto grande por cima da lista, sem parar a
+       escuta nem sair do identificador. */
     return '<div style="flex:0 0 96px">' +
-      '<div style="width:96px;height:72px;border-radius:8px;background:var(--line,#ddd);overflow:hidden">' +
+      '<button type="button" aria-label="Ampliar foto de ' + esc(nome) + '" ' +
+      'data-u="' + esc(f[0]) + '" data-n="' + esc(nome) + '" data-c="' + esc(credito) + '" ' +
+      'onclick="cantoFotoAmpliar(this)" ' +
+      'style="padding:0;border:0;background:none;cursor:zoom-in;display:block">' +
+      '<span style="display:block;width:96px;height:72px;border-radius:8px;background:var(--line,#ddd);overflow:hidden">' +
       '<img src="' + esc(f[0]) + '" alt="' + esc(nome) + '" loading="lazy" ' +
       'style="width:96px;height:72px;object-fit:cover;display:block" ' +
-      'onerror="this.style.display=\'none\'"></div>' +
+      'onerror="this.style.display=\'none\'"></span></button>' +
       '<div style="font-size:9px;line-height:1.25;opacity:.75;margin-top:2px">' +
       esc(credito) + '</div></div>';
   }
   const abreEntry = (sci, nome) =>
     '<div class="catalog-entry" style="display:flex;gap:10px;align-items:flex-start">' +
     fotoHtml(sci, nome) + '<div style="flex:1;min-width:0">';
+
+  /* Foto ampliada por cima da lista (beta-canto14): nome e crédito
+     junto, fechar tocando fora, no ✕ ou no Esc. A escuta continua
+     atrás — ampliar não para o identificador nem fecha a sessão.
+     Wikimedia: pede a versão de 800px; sem internet, se ela não
+     vier, cai para a miniatura já guardada no aparelho. */
+  window.cantoFotoAmpliar = function (btn) {
+    cantoFotoFechar();
+    const url = btn.dataset.u || '';
+    const grande = url.replace('/330px-', '/800px-');
+    const ov = document.createElement('div');
+    ov.id = 'canto-foto-overlay';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-label', 'Foto ampliada de ' + (btn.dataset.n || 'ave'));
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);' +
+      'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
+      'padding:16px;box-sizing:border-box';
+    ov.innerHTML =
+      '<button type="button" aria-label="Fechar foto ampliada" onclick="cantoFotoFechar()" ' +
+      'style="position:absolute;top:12px;right:12px;width:44px;height:44px;border-radius:50%;' +
+      'border:0;background:rgba(255,255,255,.92);font-size:20px;line-height:1;cursor:pointer">✕</button>' +
+      '<img alt="' + esc(btn.dataset.n || '') + '" ' +
+      'style="max-width:96vw;max-height:76vh;width:auto;height:auto;object-fit:contain;' +
+      'border-radius:10px;background:#111">' +
+      '<div style="color:#fff;text-align:center;margin-top:12px;max-width:96vw">' +
+      '<b style="font-size:19px">' + esc(btn.dataset.n || '') + '</b>' +
+      '<div style="font-size:12px;opacity:.85;margin-top:3px">' + esc(btn.dataset.c || '') + '</div>' +
+      '<div style="font-size:12px;opacity:.7;margin-top:6px">Toque fora da foto para voltar à lista — a escuta continua.</div></div>';
+    const img = ov.querySelector('img');
+    img.onerror = () => { if (img.src !== url) img.src = url; };
+    img.src = grande;
+    ov.addEventListener('click', e => { if (e.target === ov) cantoFotoFechar(); });
+    document.body.appendChild(ov);
+  };
+  window.cantoFotoFechar = function () {
+    const ov = $('canto-foto-overlay');
+    if (ov) ov.remove();
+  };
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') cantoFotoFechar();
+  });
 
   /* Baixar de uma vez as fotos do município para o offline (beta-canto10,
      pedido após o teste de 2026-12-20: no modo avião só aparecia a foto
@@ -594,7 +642,7 @@
     const showOutside = $('canto-outside') && $('canto-outside').checked;
     const sortMode = ($('canto-sort') && $('canto-sort').value) || 'confianca';
     const acumuladas = session.detections(sortMode);
-    const { visiveis, ocultas, foraGuiana, foraDoCatalogo } =
+    const { visiveis, ocultas, foraDoCatalogo } =
       Core.filterSuggestions(acumuladas, mun, showOutside, sortMode);
     if (!acumuladas.length && !session.excludedList().length) {
       box.innerHTML = '<p class="sub">' + (state === 'listening'
@@ -629,34 +677,13 @@
         (d.confusao && d.confusao.guianaPt
           ? '<button type="button" data-n="' + esc(d.confusao.guianaPt) + '" data-p="' + pct +
             '" data-s="' + esc(d.confusao.sci) +
-            '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
-            '＋ Adicionar como ' + esc(d.confusao.guianaPt) + ' 🇬🇾</button>' : '') +
+            '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true)">' +
+            '＋ Adicionar como ' + esc(d.confusao.guianaPt) + '</button>' : '') +
         btnExcluir(d) + '</div></div></div>';
     }).join('');
     if (!visiveis.length && acumuladas.length) {
       html += '<p class="sub">Nada da lista de ' + esc(mun || 'Roraima') +
         ' na lista da sessão. Marque “mostrar também fora da lista do município” ou baixe o limiar.</p>';
-    }
-    if (foraGuiana && foraGuiana.length) {
-      /* Fronteira Guiana: espécie do outro lado do Maú/Ireng ou do
-         Rupununi, ainda sem registro em RR. Selo próprio, acima das
-         outras fora do catálogo; adicionar não cadastra no catálogo. */
-      html += '<p class="sub" style="margin-top:10px">🇬🇾 Possível espécie da Guiana — ' +
-        'ainda sem registro em RR, confira com cuidado:</p>' +
-        foraGuiana.map(d => {
-          const pct = Math.round(d.confidence * 100);
-          const nome = d.guiana.pt;
-          return abreEntry(d.sci, nome) + '<b>' + esc(nome) + '</b> ' +
-            '<span class="status-badge">' + pct + '%</span> ' +
-            '<i>' + esc(d.sci) + '</i>' +
-            '<div class="sub">🇬🇾 Possível espécie da Guiana — ainda sem registro em RR, confira.</div>' +
-            metaSessao(d) +
-            '<div class="acts"><button type="button" data-n="' + esc(nome) +
-            '" data-p="' + pct + '" data-s="' + esc(d.sci) +
-            '" onclick="cantoAdicionar(this.dataset.n,this.dataset.p,this.dataset.s,true,true)">' +
-            (addedSession.some(a => a.nome === nome) ? '✓ Adicionada — adicionar mais um' : '＋ Adicionar') +
-            '</button>' + btnExcluir(d) + '</div></div></div>';
-        }).join('');
     }
     if (foraDoCatalogo.length) {
       /* Fora do catálogo também pode ser adicionada (pedido de Joeldson,
@@ -742,7 +769,7 @@
     if (addedSession.length) {
       html += '<p class="sub" style="margin-top:8px">Adicionadas nesta sessão (' +
         addedSession.length + '): ' +
-        addedSession.map(a => esc(a.nome) + (a.guiana ? ' (🇬🇾 Guiana)' : a.fora ? ' (fora do catálogo)' : '') +
+        addedSession.map(a => esc(a.nome) + (a.fora ? ' (fora do catálogo)' : '') +
           (a.tipo === 'inc' ? ' (+1)' : '')).join(', ') +
         '</p><div class="acts"><button type="button" onclick="cantoDesfazer()">↩ Desfazer a última</button></div>';
     }
@@ -756,10 +783,7 @@
     try {
       const { trip, criou } = resolveTrip();
       trip.obs = trip.obs || [];
-      const note = guiana
-        ? 'Identificado pelo canto (beta), confiança ' + pct + '%. Possível espécie da ' +
-          'Guiana, ainda sem registro em RR — confirmar.'
-        : fora
+      const note = fora
         ? 'Identificado pelo canto (beta), confiança ' + pct + '%. FORA do catálogo de ' +
           'Roraima — possível espécie ainda sem registro, confirmar.'
         : 'Identificado pelo canto (beta), confiança ' + pct + '% — confirmar em campo.';
@@ -776,8 +800,7 @@
           photoId: '', lat: '', lon: '', nt: note });
         entry = { nome, pct, tripId: trip.id, index: trip.obs.length - 1, tipo: 'add', criouTrip: criou, fora: !!fora, guiana: !!guiana };
         lastConfirm = '✓ ' + nome + ' adicionado' +
-          (guiana ? ' (🇬🇾 possível espécie da Guiana, sem registro em RR — confirmar depois)'
-            : fora ? ' (fora do catálogo de Roraima — confirmar depois)' : '') +
+          (fora ? ' (fora do catálogo de Roraima — confirmar depois)' : '') +
           (criou ? ' em uma nova saída pessoal.' : ' à passarinhada selecionada.');
       }
       if (!sv('bd_trips', trips)) {
