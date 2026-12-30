@@ -436,7 +436,7 @@
     let f = mapa[Core.norm(sci)];
     if (!f && Core.SYNONYMS[Core.norm(sci)]) f = mapa[Core.SYNONYMS[Core.norm(sci)]];
     if (!f) return '';
-    const credito = f[1] || 'Foto: Joeldson Habert (WikiAves)';
+    const credito = f[1] || 'Foto: Joeldson Habert';
     /* Tocar na foto amplia (pedido de Joeldson, 2026-12-25, como no
        Merlin): abre a foto grande por cima da lista, sem parar a
        escuta nem sair do identificador. */
