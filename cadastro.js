@@ -1,12 +1,16 @@
-/* Passarinhadas — cadastro simples de uso (beta-canto16, 2026-12-31).
+/* Passarinhadas — cadastro simples de uso (beta-canto17, 2026-12-31).
    Pedido de Joeldson: saber quantas pessoas e de onde estão usando o
    aplicativo. Sem senha e sem login: na primeira abertura pergunta
-   nome, cidade/estado e e-mail opcional, com botão Pular. Fica salvo
+   nome, cidade, estado e e-mail, todos obrigatórios, sem botão
+   Pular (decisão dele em 2026-12-31: nada opcional, senão tem gente
+   que não faz questão de se cadastrar). Fica salvo
    no aparelho e tenta enviar para a coleção "usuarios" do Firestore;
    se estiver sem internet ou o envio falhar (inclusive enquanto a
    regra de criação dessa coleção não for aprovada/publicada), fica
    pendente no aparelho e tenta de novo ao abrir e ao voltar a
-   internet. Nunca bloqueia o uso do aplicativo. */
+   internet. A tela só fecha depois de salvar o cadastro completo;
+   quem pulou na versão anterior ou salvou sem e-mail é chamado de
+   novo na próxima abertura. */
 (function () {
   'use strict';
   var KEY = 'bd_cadastro_usuario';
@@ -24,6 +28,12 @@
   }
   function version() {
     try { return typeof APP_VERSION === 'string' ? APP_VERSION : ''; } catch (e) { return ''; }
+  }
+
+  function completo(d) {
+    return !!(d && !d.pulado && d.nome && d.cidade &&
+      /^[A-Z]{2}$/.test(d.estado || '') &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email || ''));
   }
 
   function trySend() {
@@ -48,7 +58,7 @@
     }).then(function () {
       write(PENDING, null);
       var saved = read(KEY);
-      if (saved && !saved.pulado) { saved.enviado = true; write(KEY, saved); }
+      if (completo(saved)) { saved.enviado = true; write(KEY, saved); }
     }).catch(function () {
       /* Sem internet ou regra ainda não liberada: continua pendente
          no aparelho e tenta de novo depois. Nada trava. */
@@ -93,9 +103,10 @@
 
     var intro = document.createElement('p');
     intro.className = 'sub';
-    intro.textContent = 'Cadastro simples, sem senha: só para sabermos quantas ' +
-      'pessoas usam o aplicativo e de onde. Seus dados não são expostos ' +
-      'nem vendidos, e você pode pular e usar o aplicativo normalmente.';
+    intro.textContent = 'Cadastro simples e obrigatório para usar o ' +
+      'aplicativo, sem senha: só para sabermos quantas pessoas usam e ' +
+      'de onde. Todos os campos são obrigatórios. Seus dados não são ' +
+      'expostos nem vendidos.';
     sheet.appendChild(intro);
 
     sheet.appendChild(field('Nome', 'cadastro-nome',
@@ -107,7 +118,7 @@
     row.appendChild(field('Estado (UF)', 'cadastro-estado',
       { type: 'text', autocomplete: 'address-level1', maxlength: '2', placeholder: 'RR' }));
     sheet.appendChild(row);
-    sheet.appendChild(field('E-mail (opcional)', 'cadastro-email',
+    sheet.appendChild(field('E-mail', 'cadastro-email',
       { type: 'email', autocomplete: 'email', maxlength: '120', placeholder: 'voce@exemplo.com' }));
 
     var msg = document.createElement('p');
@@ -122,17 +133,13 @@
     save.type = 'button';
     save.className = 'pri';
     save.textContent = 'Salvar cadastro';
-    var skip = document.createElement('button');
-    skip.type = 'button';
-    skip.textContent = 'Pular';
     actions.appendChild(save);
-    actions.appendChild(skip);
     sheet.appendChild(actions);
 
     overlay.appendChild(sheet);
     document.body.appendChild(overlay);
 
-    if (saved && !saved.pulado) {
+    if (saved) {
       document.getElementById('cadastro-nome').value = saved.nome || '';
       document.getElementById('cadastro-cidade').value = saved.cidade || '';
       document.getElementById('cadastro-estado').value = saved.estado || '';
@@ -140,9 +147,13 @@
     }
     document.getElementById('cadastro-nome').focus();
 
-    skip.addEventListener('click', function () {
-      if (!saved || saved.pulado) write(KEY, { pulado: true, em: new Date().toISOString() });
-      close(overlay);
+    /* Sem saída sem salvar: Esc não fecha, toque fora não fecha
+       (nenhum fechamento por clique no fundo), não há botão fechar. */
+    overlay.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); }
+    });
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) { ev.preventDefault(); ev.stopPropagation(); }
     });
 
     save.addEventListener('click', function () {
@@ -150,12 +161,16 @@
       var cidade = document.getElementById('cadastro-cidade').value.trim();
       var estado = document.getElementById('cadastro-estado').value.trim().toUpperCase();
       var email = document.getElementById('cadastro-email').value.trim();
-      if (!nome || !cidade || !estado) {
-        msg.textContent = 'Preencha nome, cidade e estado — ou toque em Pular.';
+      if (!nome || !cidade || !estado || !email) {
+        msg.textContent = 'Preencha todos os campos: nome, cidade, estado e e-mail.';
         return;
       }
-      if (email && email.indexOf('@') < 1) {
-        msg.textContent = 'Confira o e-mail, ou deixe o campo vazio.';
+      if (!/^[A-Z]{2}$/.test(estado)) {
+        msg.textContent = 'Estado com 2 letras, por exemplo RR.';
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        msg.textContent = 'Confira o e-mail: ele é obrigatório e precisa estar completo.';
         return;
       }
       var data = {
@@ -169,16 +184,16 @@
     });
   }
 
-  window.PassarinhadasCadastro = { abrir: open, tentarEnviar: trySend };
+  window.PassarinhadasCadastro = { abrir: open, tentarEnviar: trySend, completo: completo };
 
   window.addEventListener('online', trySend);
   document.addEventListener('DOMContentLoaded', function () {
     trySend();
-    if (!read(KEY)) open();
+    if (!completo(read(KEY))) open();
   });
   /* Se este script carregar depois do DOMContentLoaded, abre mesmo assim. */
   if (document.readyState !== 'loading') {
     trySend();
-    if (!read(KEY)) open();
+    if (!completo(read(KEY))) open();
   }
 })();
