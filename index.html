@@ -306,7 +306,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </section>
 </div>
 
-<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto15</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button></footer>
+<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto16</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button><br><button type="button" class="donate-link" onclick="window.PassarinhadasCadastro&&PassarinhadasCadastro.abrir()">Cadastro de uso</button></footer>
 
 <div id="lb" class="hide" onclick="closeZoom()" role="dialog" aria-label="Foto ampliada"><img id="lbi" alt=""></div>
 
@@ -340,6 +340,9 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
   <div class="report-sheet">
     <h2>🎙️ Identificar pelo canto (beta)</h2>
     <p class="sub">O celular ouve o canto e as aves ouvidas vão <b>ficando na lista</b> enquanto você identifica. É sugestão, não certeza — confirme em campo. <b>Nada entra no registro sem você tocar em “＋ Adicionar”</b>: adicionar grava na passarinhada sem sair nem parar de ouvir, e “✕ Excluir” tira a ave da lista e ela não volta nesta sessão. Inclusive ave fora do catálogo de Roraima pode ser adicionada, marcada como possível espécie ainda sem registro, para confirmar depois. Toque na foto de uma ave da lista para ampliá-la e conferir melhor. O áudio é analisado no próprio aparelho; nada é enviado.</p>
+    <div id="canto-gps-mun" class="sub" role="status" aria-live="polite"></div>
+    <div class="row"><div><label for="canto-mun">Município da identificação (troque aqui se o GPS errar)</label>
+      <select id="canto-mun" onchange="cantoTrocarMunicipio(this)"></select></div></div>
     <div id="canto-msg" class="sub" role="status" aria-live="polite"></div>
     <div id="canto-progress-wrap" class="hide">
       <progress id="canto-progress" style="width:100%" value="0" max="100"></progress>
@@ -576,7 +579,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const APP_VERSION="1.5.17-beta-canto15";
+const APP_VERSION="1.5.17-beta-canto16";
 document.getElementById("app-version").textContent=APP_VERSION;
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const UFS="AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
@@ -695,7 +698,7 @@ const sv=(k,v)=>{
   kvReq("readwrite","trips",v).then(()=>{try{localStorage.removeItem("bd_trips")}catch(e){}}).catch(()=>lsSet(k,v));
   return true;
 };
-let cfg=ld("bd_cfg",{uf:"RR",mun:""}), trips=ld("bd_trips",[]), userSpecies=ld("bd_species",[]), syncSpecies=ld("bd_species_sync",[]), selM=new Date().getMonth()+1;
+let cfg=ld("bd_cfg",{uf:"RR",mun:""}), munManualSessao=false, trips=ld("bd_trips",[]), userSpecies=ld("bd_species",[]), syncSpecies=ld("bd_species_sync",[]), selM=new Date().getMonth()+1;
 let showRoads=true,mapUF="BR",mapMunFocus=false,mapMunFocused="",mapDrawId=0,mapTileCache=new Map(),mapTransform=null,mapView={zoom:1,panX:0,panY:0},mapPointer=null,mapPointers=new Map(),mapPinch=null,mapDragMoved=false,mapRenderFrame=0;
 let lim=40,openId=null,lg={la:"",lo:""},photoDB=null,photoUrls=[],photoReady=null,mediaInitError=null,rec=null,lastQ=null,editingObservation=null;
 const pad=n=>String(n).padStart(2,"0");
@@ -884,6 +887,31 @@ function mapInverseMercator(x,y){return{lon:x*360-180,lat:Math.atan(Math.sinh(Ma
 function pointInRing(lon,lat,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const xi=ring[i][0],yi=ring[i][1],xj=ring[j][0],yj=ring[j][1];if(((yi>lat)!==(yj>lat))&&(lon<(xj-xi)*(lat-yi)/(yj-yi+1e-20)+xi))inside=!inside}return inside}
 function geoContains(geometry,lon,lat){const polygons=geometry.type==="Polygon"?[geometry.coordinates]:geometry.coordinates;return polygons.some(poly=>pointInRing(lon,lat,poly[0])&&!poly.slice(1).some(r=>pointInRing(lon,lat,r)))}
 function stateAtPoint(lon,lat){for(const s of UF_GEO)if(geoContains(s.geometry,lon,lat))return s.uf;return""}
+/* GPS -> município de Roraima (beta-canto16, pedido de Joeldson em
+   2026-12-31, igual ao Merlin: localização primeiro). Usa a malha
+   municipal embutida RR_MUNI_GEO — funciona offline, sem API externa.
+   A coordenada precisa NÃO é guardada nem enviada: só o nome do
+   município entra na seleção de sempre (cfg/bd_cfg). Fora de RR ou
+   sem correspondência, retorna null e nada muda. */
+function municipioRRnoPonto(lat,lon){
+  if(!isFinite(lat)||!isFinite(lon))return null;
+  const f=RR_MUNI_GEO.features.find(x=>geoContains(x.geometry,lon,lat));
+  if(!f)return null;
+  const q=normHead(f.properties.nome);
+  return RR.find(n=>{const r=normHead(n);return r===q||q.startsWith(r+" ")||r.startsWith(q+" ")})||f.properties.nome;
+}
+/* Define o município na MESMA seleção do seletor manual (cfg), para
+   filtro do catálogo, Residentes e destaque nos mapas andarem juntos.
+   origem "manual" marca a escolha e o GPS não sobrescreve mais nesta
+   sessão. nome vazio = Roraima inteira. */
+function definirMunicipioRR(nome,origem){
+  if(origem==="manual")munManualSessao=true;
+  cfg.uf="RR";cfg.mun=nome||"";sv("bd_cfg",cfg);
+  const uf=$("uf"),mun=$("mun");
+  if(uf)uf.value="RR";
+  if(mun)mun.value=cfg.mun;
+  muns();renderMig();renderRes();renderCatalog();syncMapWithMun();
+}
 function geometryPolygons(geometry){return geometry.type==="Polygon"?[geometry.coordinates]:geometry.coordinates}
 function geometryBounds(feature){let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(const poly of geometryPolygons(feature.geometry))for(const ring of poly)for(const c of ring){const p=mapMercator(c[0],c[1]);minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}return{minX,minY,maxX,maxY}}
 
@@ -1009,8 +1037,8 @@ function init(){
   updateSpeciesUI();
   $("uf").innerHTML=UFS.map(u=>`<option${u===cfg.uf?" selected":""}>${u}</option>`).join("");
   $("mun").value=cfg.mun;muns();
-  $("uf").onchange=()=>{cfg.uf=$("uf").value;sv("bd_cfg",cfg);muns();renderMig();renderRes();syncMapWithMun()};
-  $("mun").onchange=()=>{cfg.mun=$("mun").value.trim();sv("bd_cfg",cfg);renderRes();renderCatalog();syncMapWithMun()};
+  $("uf").onchange=()=>{munManualSessao=true;cfg.uf=$("uf").value;sv("bd_cfg",cfg);muns();renderMig();renderRes();syncMapWithMun()};
+  $("mun").onchange=()=>{munManualSessao=true;cfg.mun=$("mun").value.trim();sv("bd_cfg",cfg);renderRes();renderCatalog();syncMapWithMun()};
   $("mapUF").innerHTML='<option value="BR">Brasil</option>'+UF_GEO.map(s=>`<option value="${s.uf}">${esc(s.nome)} (${s.uf})</option>`).join("");$("mapUF").value=mapUF;
   const mapCanvas=$("mapCanvas");mapCanvas.addEventListener("click",handleMapClick);mapCanvas.addEventListener("pointerdown",beginMapPan);mapCanvas.addEventListener("pointermove",moveMapPan);mapCanvas.addEventListener("pointerup",endMapPan);mapCanvas.addEventListener("pointercancel",endMapPan);mapCanvas.addEventListener("wheel",handleMapWheel,{passive:false});window.addEventListener("resize",()=>{if(!$(`map`).classList.contains(`hide`))renderMap()});
   $("d").value=hoje();$("q-date").value=hoje();$("q-time").value=new Date().toTimeString().slice(0,5);photoReady=initPhotoDB().catch(e=>{mediaInitError=e;console.warn("Falha ao abrir o banco de mídia:",e);return null});
@@ -1455,5 +1483,6 @@ if ('serviceWorker' in navigator) {
 <script src="canto/fotos.js"></script>
 <script src="canto/fotos-novas.js"></script>
 <script src="canto/canto.js"></script>
+<script src="cadastro.js"></script>
 </body>
 </html>

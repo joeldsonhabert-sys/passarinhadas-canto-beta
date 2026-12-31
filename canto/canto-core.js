@@ -174,6 +174,25 @@
     return pt ? { sci, pt } : null;
   }
 
+  /* Fora do catálogo só aparece se for plausível na fronteira
+     (lista interna acima). Decisão de Joeldson em 2026-12-31, depois
+     de o modelo sugerir em Normandia cimitarra-da-formosa
+     (Pomatorhinus musicus, Taiwan) a 74% e tordo-grande
+     (Turdus fuscater, México) a 52%, com sabiá-barranco, bem-te-vi,
+     sanhaço-da-amazônia e provavelmente curruíra cantando:
+     "Não mapeia o tordo, só filtra os absurdos". Ou seja, NENHUMA
+     correção nova de confusão aqui — espécie de outro continente
+     simplesmente não entra na lista acumulada nem na seção
+     "Fora do catálogo de Roraima". Ave do catálogo, correção de
+     confusão já aprovada pelo ouvido dele e filha sensu lato
+     continuam passando normalmente. */
+  function foraDoCatalogoPlausivel(det) {
+    if (!det) return false;
+    if (det.item) return true;
+    if (det.podeSer && det.podeSer.length) return true;
+    return !!(det.guiana || guianaInfo(det.sci));
+  }
+
   /* Índice do catálogo por nome científico normalizado.
      items: catalogItems() do app — {pt, en, sci, municipios:[...]} */
   function buildCatalogIndex(items) {
@@ -229,8 +248,9 @@
        - só aves do catálogo entram na lista principal;
        - com município utilizável e showOutside=false, só quem tem o
          município em item.municipios (ou uma filha sensu lato que tenha);
-       - fora do catálogo nunca some em silêncio: vai para `foraDoCatalogo`
-         (a UI mostra em seção separada, com o nome do modelo). */
+       - fora do catálogo só vai para `foraDoCatalogo` se for plausível
+         na fronteira (lista interna, sem selo nem nome de país na tela);
+         chute absurdo de outro continente é descartado (2026-12-31). */
   function filterSuggestions(detections, munName, showOutside, sortMode) {
     const inMun = d => {
       if (!munName) return true;
@@ -240,8 +260,10 @@
       return muns.has(munName);
     };
     const doCatalogo = [], foraDoCatalogo = [], foraGuiana = [];
+    let descartadas = 0;
     for (const d of detections || []) {
       if (d.item) doCatalogo.push({ ...d, noMunicipio: inMun(d) });
+      else if (!foraDoCatalogoPlausivel(d)) descartadas++;
       else if (d.guiana || guianaInfo(d.sci)) {
         /* A lista de fronteira segue valendo só para dar nome em
            português (e foto) à ave de fora. Na tela não há mais selo
@@ -270,7 +292,7 @@
       ? doCatalogo.filter(d => d.noMunicipio)
       : doCatalogo;
     const ocultas = doCatalogo.length - visiveis.length;
-    return { visiveis, ocultas, foraGuiana, foraDoCatalogo };
+    return { visiveis, ocultas, foraGuiana, foraDoCatalogo, descartadas };
   }
 
   /* ---------------- lista acumulada da sessão (estilo Merlin) ----------
@@ -301,6 +323,9 @@
     add(detections, now) {
       const t = now || Date.now();
       for (const det of detections || []) {
+        /* Absurdo fora do catálogo nem acumula: não polui a lista,
+           a contagem de momentos nem a de excluídas (2026-12-31). */
+        if (!foraDoCatalogoPlausivel(det)) continue;
         const key = identityKey(det);
         const e = this.entries.get(key);
         if (!e) {
@@ -481,5 +506,5 @@
     return out;
   }
 
-  return { norm, adaptiveHopS, resample, janelasArquivo, mixMono, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, EPISODE_GAP_MS, Pooler, POOLING };
+  return { norm, adaptiveHopS, resample, janelasArquivo, mixMono, SYNONYMS, SENSU_LATO, GUIANA, CONFUSOES_LOCAIS, guianaInfo, foraDoCatalogoPlausivel, buildCatalogIndex, mapDetection, filterSuggestions, identityKey, SessionList, EPISODE_GAP_MS, Pooler, POOLING };
 });

@@ -50,6 +50,11 @@
      quantidade em vez de duplicar a linha. */
   let addedSession = [];   // {nome, pct, tripId, index, tipo:'add'|'inc', criouTrip}
   let sessionTripId = null; // saída pessoal criada nesta abertura do modal
+  /* GPS -> município (beta-canto16): pedido uma vez por sessão ao abrir
+     o identificador; escolha manual (seletor do modal ou da tela
+     principal) bloqueia o GPS pelo resto da sessão. */
+  let gpsMunPedido = false;
+  let gpsMunStatus = '';
   let lastConfirm = '';
 
   /* ---------------- pacote: download único + Cache Storage -------------- */
@@ -411,6 +416,86 @@
       return mun && mun.usable ? mun.name : null;
     } catch { return null; }
   }
+
+  /* ---------------- GPS: município automático (beta-canto16) ----------
+     Igual ao Merlin: ao abrir o identificador, pede a localização uma
+     vez e escolhe o município de Roraima pela malha embutida do app
+     (municipioRRnoPonto, offline). A coordenada precisa não é guardada
+     nem enviada — só o nome do município entra na seleção de sempre.
+     Negado/indisponível/fora de RR: mantém a seleção atual e avisa sem
+     bloquear a escuta. Troca manual no seletor abaixo (ou na tela
+     principal) vence o GPS pelo resto da sessão. */
+  function selecaoAtualTxt() {
+    const mun = currentMun();
+    return mun ? mun : 'Roraima inteira';
+  }
+  function mostrarGpsMun() {
+    const el = $('canto-gps-mun');
+    if (el) el.textContent = gpsMunStatus;
+    const sel = $('canto-mun');
+    if (sel && typeof RR !== 'undefined') {
+      const atual = (typeof cfg !== 'undefined' && cfg.uf === 'RR') ? (cfg.mun || '') : '';
+      sel.innerHTML = '<option value="">Roraima inteira</option>' +
+        RR.map(m => '<option value="' + esc(m) + '"' +
+          (m === atual ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
+      sel.value = RR.includes(atual) ? atual : '';
+    }
+  }
+  function pedirMunicipioGPS() {
+    mostrarGpsMun();
+    if (gpsMunPedido) return;
+    gpsMunPedido = true;
+    if (typeof munManualSessao !== 'undefined' && munManualSessao) {
+      gpsMunStatus = '📍 Município escolhido na mão: ' + selecaoAtualTxt() +
+        ' — o GPS não vai trocar nesta sessão.';
+      mostrarGpsMun();
+      return;
+    }
+    if (!navigator.geolocation ||
+        typeof municipioRRnoPonto !== 'function' ||
+        typeof definirMunicipioRR !== 'function') {
+      gpsMunStatus = '📍 GPS indisponível — usando a seleção atual (' +
+        selecaoAtualTxt() + '). Para trocar, use o seletor abaixo.';
+      mostrarGpsMun();
+      return;
+    }
+    gpsMunStatus = '📍 Buscando o município pelo GPS… (pode ouvir normalmente)';
+    mostrarGpsMun();
+    navigator.geolocation.getCurrentPosition(pos => {
+      /* escolha manual feita enquanto o GPS buscava vence */
+      if (typeof munManualSessao !== 'undefined' && munManualSessao) {
+        gpsMunStatus = '📍 Município escolhido na mão: ' + selecaoAtualTxt() +
+          ' — o GPS não vai trocar nesta sessão.';
+        mostrarGpsMun();
+        return;
+      }
+      const nome = municipioRRnoPonto(pos.coords.latitude, pos.coords.longitude);
+      if (nome) {
+        definirMunicipioRR(nome, 'gps');
+        gpsMunStatus = '📍 Município pelo GPS: ' + nome +
+          ' — para trocar, use o seletor abaixo.';
+      } else {
+        gpsMunStatus = '📍 GPS fora de Roraima — usando a seleção atual (' +
+          selecaoAtualTxt() + '). Para trocar, use o seletor abaixo.';
+      }
+      mostrarGpsMun();
+      atualizarBotaoFotos();
+      renderSuggestions();
+    }, () => {
+      gpsMunStatus = '📍 GPS não definiu o município — usando a seleção atual (' +
+        selecaoAtualTxt() + '). Para trocar, use o seletor abaixo.';
+      mostrarGpsMun();
+    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+  }
+  window.cantoTrocarMunicipio = function (sel) {
+    if (!sel || typeof definirMunicipioRR !== 'function') return;
+    definirMunicipioRR(sel.value || '', 'manual');
+    gpsMunStatus = '📍 Município escolhido na mão: ' + selecaoAtualTxt() +
+      ' — o GPS não vai trocar nesta sessão.';
+    mostrarGpsMun();
+    atualizarBotaoFotos();
+    renderSuggestions();
+  };
 
   const hora = t => {
     const d = new Date(t);
@@ -926,6 +1011,7 @@
     const modal = $('canto-modal');
     if (!modal) return;
     modal.classList.remove('hide');
+    pedirMunicipioGPS();
     renderAdded();
     atualizarBotaoFotos();
     if (workerReady) { setState(state === 'listening' ? 'listening' : 'ready'); renderSuggestions(); return; }

@@ -1,8 +1,8 @@
 // Passarinhadas - Service Worker v14 (zoom do mapa de escolha do ponto até o detalhe, versão 1.2.0)
-const CACHE = 'passarinhadas-beta-canto-v15';
+const CACHE = 'passarinhadas-beta-canto-v16';
 const FOTOS = 'passarinhadas-canto-fotos-v1';
 const KEEP = [CACHE, 'passarinhadas-canto-modelos-v1', FOTOS];
-const CORE = ['./', './index.html', './manifest.json', './canto/canto-core.js','./canto/fotos.js','./canto/fotos-novas.js','./canto/canto.js','./canto/canto-worker.js'];
+const CORE = ['./', './index.html', './manifest.json', './canto/canto-core.js','./canto/fotos.js','./canto/fotos-novas.js','./canto/canto.js','./canto/canto-worker.js','./cadastro.js'];
 const ORT_RUNTIME = [
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort.wasm.min.mjs',
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/ort-wasm-simd-threaded.mjs',
