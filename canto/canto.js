@@ -586,7 +586,12 @@
      pedido após o teste de 2026-12-20: no modo avião só aparecia a foto
      já baixada antes). O que já está no cache de fotos é pulado, então
      interromper e tocar de novo retoma sem recomeçar do zero. */
-  const FOTOS_CACHE = 'passarinhadas-canto-fotos-v1';
+  /* v2 (beta-canto21): o cache v1 guardava a resposta opaca do fetch
+     no-cors sem validar — foto do WikiAves contava como guardada mas
+     nao abria offline (retangulo vazio no teste em modo aviao de
+     2027-01-02). Cache novo descarta o v1 inteiro (o service worker
+     apaga o que nao esta na lista) e forca baixar de novo validando. */
+  const FOTOS_CACHE = 'passarinhadas-canto-fotos-v2';
   let fotosBaixando = false, fotosAbort = null;
 
   function fotoDaEspecie(sci) {
@@ -622,7 +627,18 @@
     try {
       const cache = await caches.open(FOTOS_CACHE);
       for (const f of fotos) {
-        if (await cache.match(f.url).catch(() => null)) guardadas.add(f.url);
+        /* ignoreVary: a foto guardada pelo download precisa casar com o
+           pedido da <img> na exibicao, mesmo se o servidor responder
+           Vary: Origin. Resposta visivel quebrada (nao-ok ou nao-imagem)
+           nao conta e sai do cache para baixar de novo. */
+        const hit = await cache.match(f.url, { ignoreVary: true }).catch(() => null);
+        if (!hit) continue;
+        const tipo = hit.headers && hit.headers.get ? (hit.headers.get('content-type') || '') : '';
+        if (hit.type !== 'opaque' && (!hit.ok || (tipo && !tipo.startsWith('image/')))) {
+          await cache.delete(f.url, { ignoreVary: true }).catch(() => {});
+          continue;
+        }
+        guardadas.add(f.url);
       }
     } catch { /* sem cache: conta zero */ }
     return guardadas;
@@ -689,16 +705,44 @@
     mostrar();
     let cache = null;
     try { cache = 'caches' in window ? await caches.open(FOTOS_CACHE) : null; } catch { cache = null; }
+    /* Uma foto so conta como guardada se ela realmente abre: primeiro
+       tenta fetch com CORS (Wikimedia permite: da para conferir status
+       e tipo); sem CORS (WikiAves/S3), valida carregando num <img> de
+       verdade — erro de imagem (ex.: 403) nao entra no cache nem conta.
+       So depois guarda a resposta no cache v2, na mesma URL exibida. */
+    function imagemAbre(url) {
+      return new Promise(resolve => {
+        const img = new Image();
+        const fim = ok => { img.onload = img.onerror = null; resolve(ok); };
+        img.onload = () => fim(img.naturalWidth > 0);
+        img.onerror = () => fim(false);
+        img.src = url;
+      });
+    }
+    async function baixarFoto(f) {
+      try {
+        const res = await fetch(f.url, { mode: 'cors', signal: fotosAbort.signal });
+        const tipo = res.headers.get('content-type') || '';
+        if (res.ok && tipo.startsWith('image/')) {
+          if (cache) await cache.put(f.url, res.clone());
+          return !cache || !!(await cache.match(f.url, { ignoreVary: true }).catch(() => null));
+        }
+        return false; /* servidor respondeu, mas nao e imagem: nao guarda */
+      } catch (err) {
+        if (fotosAbort.signal.aborted) throw err;
+        /* Sem CORS: valida pela imagem e guarda a resposta opaca. */
+        if (!(await imagemAbre(f.url))) return false;
+        const res = await fetch(f.url, { mode: 'no-cors', signal: fotosAbort.signal });
+        if (cache) await cache.put(f.url, res.clone());
+        return !cache || !!(await cache.match(f.url, { ignoreVary: true }).catch(() => null));
+      }
+    }
     async function trabalhador() {
       while (proxima < faltam.length && !fotosAbort.signal.aborted) {
         const f = faltam[proxima++];
         try {
-          const res = await fetch(f.url, { mode: 'no-cors', signal: fotosAbort.signal });
-          if (cache && !(await cache.match(f.url).catch(() => null))) {
-            await cache.put(f.url, res.clone());
-          }
-          if (cache && !(await cache.match(f.url).catch(() => null))) falhas++;
-          else baixados += f.bytes;
+          if (await baixarFoto(f)) baixados += f.bytes;
+          else falhas++;
         } catch (err) {
           if (!fotosAbort.signal.aborted) falhas++;
         }

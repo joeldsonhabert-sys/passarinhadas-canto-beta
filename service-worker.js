@@ -1,6 +1,6 @@
 // Passarinhadas - Service Worker v14 (zoom do mapa de escolha do ponto até o detalhe, versão 1.2.0)
-const CACHE = 'passarinhadas-beta-canto-v20';
-const FOTOS = 'passarinhadas-canto-fotos-v1';
+const CACHE = 'passarinhadas-beta-canto-v21';
+const FOTOS = 'passarinhadas-canto-fotos-v2';
 const KEEP = [CACHE, 'passarinhadas-canto-modelos-v1', FOTOS];
 const CORE = ['./', './index.html', './manifest.json', './canto/canto-core.js','./canto/fotos.js','./canto/fotos-novas.js','./canto/canto.js','./canto/canto-worker.js','./cadastro.js','./sugestoes.js'];
 const ORT_RUNTIME = [
@@ -32,9 +32,15 @@ self.addEventListener('fetch', (e) => {
     url.hostname === 's3.amazonaws.com';
   const destino = ehFoto ? FOTOS : CACHE;
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((cached) => cached || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(destino).then((c) => c.put(e.request, copy));
+    caches.match(e.request, { ignoreSearch: true, ignoreVary: true }).then((cached) => cached || fetch(e.request).then((res) => {
+      /* Foto com resposta visivel quebrada nao entra no cache (opaca
+         nao da para conferir aqui; quem valida e o download do pacote). */
+      const tipo = res.headers.get('content-type') || '';
+      const guardar = !ehFoto || res.type === 'opaque' || (res.ok && tipo.startsWith('image/'));
+      if (guardar) {
+        const copy = res.clone();
+        caches.open(destino).then((c) => c.put(e.request, copy));
+      }
       return res;
     }).catch(() => e.request.mode === 'navigate' ? caches.match('./index.html') : Response.error()))
   );
