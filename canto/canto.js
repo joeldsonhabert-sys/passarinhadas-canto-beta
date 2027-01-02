@@ -12,7 +12,7 @@
 
   /* Origem do pacote. Para publicar, trocar por hospedagem própria
      (GitHub Release do repositório ou Pages) — ver RELATORIO-BETA.md. */
-  const MODEL_BASE = 'https://birdnet-team.github.io/real-time-pwa/models/';
+  const MODEL_BASE = 'https://birdnet-team.github.io/BirdBox-Live/models/';
   const FILES = [
     { key: 'model', path: 'v3/BirdNET+_V3.0_Global_10K_FP16_BNL.onnx', size: 68058418,
       sha256: 'fa5611f56f8f84c0f36d6a40aed1e21e3abcf67340779dca084f4cccab8d1231' },
@@ -601,14 +601,18 @@
     const todas = typeof catalogItems === 'function' ? catalogItems() : [];
     const especies = mun ? todas.filter(b => (b.municipios || []).includes(mun)) : todas;
     const porUrl = new Map();
-    let semFoto = 0;
+    let semFoto = 0, embutidas = 0;
     for (const b of especies) {
       const f = fotoDaEspecie(b.sci);
       if (!f) { semFoto++; continue; }
+      /* Foto embutida em base64 (data:) ja esta no aparelho e funciona
+         offline; nao entra no pacote de download (o Cache Storage so
+         aceita http/https e contava essas como falha permanente). */
+      if (String(f[0]).startsWith('data:')) { embutidas++; continue; }
       if (!porUrl.has(f[0])) porUrl.set(f[0], { url: f[0], bytes: f[2] || 0, nome: b.pt });
     }
     const fotos = [...porUrl.values()];
-    return { mun, totalEspecies: especies.length, semFoto, fotos,
+    return { mun, totalEspecies: especies.length, semFoto, embutidas, fotos,
       totalBytes: fotos.reduce((s, f) => s + f.bytes, 0) };
   }
 
@@ -627,7 +631,7 @@
   async function atualizarBotaoFotos() {
     const btn = $('canto-fotos-btn'), txt = $('canto-fotos-txt');
     if (!btn || fotosBaixando) return;
-    const { mun, totalEspecies, semFoto, fotos, totalBytes } = fotosDoMunicipio();
+    const { mun, totalEspecies, semFoto, embutidas, fotos, totalBytes } = fotosDoMunicipio();
     const guardadas = await fotosGuardadas(fotos);
     const faltam = fotos.filter(f => !guardadas.has(f.url));
     const faltamBytes = faltam.reduce((s, f) => s + f.bytes, 0);
@@ -643,7 +647,7 @@
       ? '⬇ Baixar fotos das aves de ' + onde + ' para usar offline (' +
         faltam.length + ' fotos, ~' + mb(faltamBytes) + ')'
       : '✓ Fotos de ' + onde + ' já baixadas para usar offline';
-    if (txt) txt.textContent = guardadas.size + ' de ' + fotos.length +
+    if (txt) txt.textContent = (guardadas.size + embutidas) + ' de ' + (fotos.length + embutidas) +
       ' fotos já guardadas neste aparelho' +
       (semFoto ? ' · ' + semFoto + ' das ' + totalEspecies + ' espécies ainda sem foto' : '') +
       (faltam.length ? ' · pacote completo ~' + mb(totalBytes) + ', falta baixar ~' + mb(faltamBytes) : '') + '.';
