@@ -44,6 +44,17 @@ button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--lin
 .months small{display:block;font-size:10px;opacity:.8}
 .sp{padding:9px 0;border-top:1px solid var(--line)}.sp:first-of-type{border-top:0}
 .sp i{color:var(--mut);font-size:13px}
+/* Foto na Migracao: miniatura ao lado do nome */
+.mig-sp{display:flex;gap:10px;align-items:flex-start}
+.mig-foto{flex:0 0 96px}
+.mig-foto button{padding:0;border:0;background:none;cursor:zoom-in;display:block}
+.mig-foto .ph{display:block;width:96px;height:72px;border-radius:8px;background:var(--line);overflow:hidden}
+.mig-foto img{width:96px;height:72px;object-fit:cover;display:block}
+.mig-cred{font-size:9px;line-height:1.25;color:var(--mut);margin-top:2px;overflow-wrap:anywhere}
+.mig-txt{flex:1;min-width:0}
+#lb{flex-direction:column}
+#lb-cap{color:#fff;text-align:center;margin-top:10px;font-size:13px;max-width:96vw}
+#lb-cap .sub{color:#ddd;font-size:11px}
 .trip h3{margin:0 0 4px;font-size:15px}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.acts button,.acts a{font-size:12px;padding:6px 10px}
 a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--tx);text-decoration:none}
@@ -306,9 +317,9 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </section>
 </div>
 
-<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto17</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button><br><button type="button" class="donate-link" onclick="window.PassarinhadasCadastro&&PassarinhadasCadastro.abrir()">Cadastro de uso</button><br><button type="button" class="donate-link" onclick="window.PassarinhadasSugestoes&&PassarinhadasSugestoes.abrir()">Reclamação ou sugestão</button></footer>
+<footer class="app-footer">Passarinhadas · Versão <span id="app-version">1.5.17-beta-canto18</span> · Roraima · TESTE BETA — identificar pelo canto<br>© 2026 Joeldson Habert · Guia de observação de aves em Normandia — <a href="https://www.instagram.com/normandiabirdingexperts" target="_blank" rel="noopener">@normandiabirdingexperts</a><br><button type="button" class="donate-link" onclick="openDonate()">❤️ Apoie o Passarinhadas — doe via Pix</button><br><button type="button" class="donate-link" onclick="window.PassarinhadasCadastro&&PassarinhadasCadastro.abrir()">Cadastro de uso</button><br><button type="button" class="donate-link" onclick="window.PassarinhadasSugestoes&&PassarinhadasSugestoes.abrir()">Reclamação ou sugestão</button></footer>
 
-<div id="lb" class="hide" onclick="closeZoom()" role="dialog" aria-label="Foto ampliada"><img id="lbi" alt=""></div>
+<div id="lb" class="hide" onclick="closeZoom()" role="dialog" aria-label="Foto ampliada"><img id="lbi" alt=""><div id="lb-cap"></div></div>
 
 <div id="report-modal" class="report-modal hide" role="dialog" aria-label="Relatório da saída">
   <div class="report-sheet">
@@ -579,7 +590,7 @@ a.btn{border:1px solid var(--line);border-radius:10px;background:var(--soft);col
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const APP_VERSION="1.5.17-beta-canto17";
+const APP_VERSION="1.5.17-beta-canto18";
 document.getElementById("app-version").textContent=APP_VERSION;
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const UFS="AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
@@ -1049,7 +1060,7 @@ function init(){
   renderSug();render();renderMig();renderRes();
 }
 function muns(){$("muns").innerHTML=cfg.uf==="RR"?RR.map(m=>`<option value="${m}">`).join(""):""}
-function tab(t){["ag","mi","re","li","map","eb"].forEach(x=>{$(x).classList.toggle("hide",x!==t);$("t-"+x).classList.toggle("on",x===t)});if(t==="map"){const f=selectedMapMunFeature();if(f&&(mapUF!=="RR"||mapMunFocused!==f.properties.nome)){mapUF="RR";$("mapUF").value="RR";mapMunFocus=true}renderMap()}if(t==="eb")renderDeviceSummary()}
+function tab(t){["ag","mi","re","li","map","eb"].forEach(x=>{$(x).classList.toggle("hide",x!==t);$("t-"+x).classList.toggle("on",x===t)});if(t==="map"){const f=selectedMapMunFeature();if(f&&(mapUF!=="RR"||mapMunFocused!==f.properties.nome)){mapUF="RR";$("mapUF").value="RR";mapMunFocus=true}renderMap()}if(t==="eb")renderDeviceSummary();if(t==="mi")migFotosCarregar()}
 function tipoChg(){$("cli").classList.toggle("hide",$("tipo").value!=="Cliente")}
 function mesAves(m){return{ida:AVES.filter(a=>a[3].includes(m)),volta:AVES.filter(a=>a[4].includes(m))}}
 function renderSug(){
@@ -1108,10 +1119,40 @@ function render(){
     return `<div class="card trip${past?" past":""}"><div class="row" style="justify-content:space-between;align-items:center"><b>${fmt(t.data)} · ${esc(t.hora)}</b><span class="badge" style="flex:0 0 auto">${esc(t.tipo)} · ${esc(t.status)}</span></div><h3>${esc(t.cliente||"Saída pessoal")}${t.tipo==="Cliente"?` <span class="sub">· ${t.pessoas||1} pessoa${(+t.pessoas||1)>1?"s":""}</span>`:""}</h3><div class="sub">${esc([t.local,t.mun,t.uf].filter(Boolean).join(" · "))}</div>${map?`<div>${map}</div>`:""}${t.alvos?`<div class="chips">${t.alvos.split(",").map(a=>`<span class="chip">${esc(a.trim())}</span>`).join("")}</div>`:""}${t.notas?`<p class="sub" style="margin:8px 0 0">${esc(t.notas)}</p>`:""}<div class="acts">${link?`<a class="btn" href="${link}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:""}${t.status==="Agendada"?`<button onclick="done('${t.id}')">Concluir</button>`:""}<button onclick="tog('${t.id}')">Aves (${(t.obs||[]).length})</button>${(t.obs||[]).length?`<button onclick="openReport('${t.id}')">Relatório</button>`:""}<button onclick="edit('${t.id}')">Editar</button><button onclick="del('${t.id}',this)">Excluir</button></div>${openId===t.id?panel(t):""}</div>`}).join("")+(tot>lim?`<button style="width:100%;margin-bottom:12px" onclick="lim+=40;render()">Mostrar mais (${tot-lim})</button>`:""):'<div class="card sub">Nenhuma saída nesta visualização.</div>';
   refreshQRec();loadObservationPhotos();if(!$('map').classList.contains('hide'))renderMap();
 }
+/* Foto na Migracao (beta-canto18): miniatura ao lado do nome,
+   foto de Joeldson primeiro, foto livre com credito quando nao ha dele
+   (mapeamento recortado do identificador em fotos-migracao.js).
+   O arquivo de fotos so baixa quando a aba Migracao abre pela primeira
+   vez; sem internet ou sem foto mapeada, a lista fica so com o nome.
+   Tocar na miniatura amplia no lightbox que ja existe. */
+let migFotosPedido=false;
+function migFotosCarregar(){
+  if(window.MigFotos||migFotosPedido)return;
+  migFotosPedido=true;
+  const sc=document.createElement("script");
+  sc.src="fotos-migracao.js";
+  sc.onload=()=>renderMig();
+  sc.onerror=()=>{migFotosPedido=false};
+  document.head.appendChild(sc);
+}
+function migFotoHtml(a){
+  const f=(window.MigFotos||{})[String(a[1]||"").toLowerCase()];
+  if(!f)return"";
+  const credito=f[1]||"Foto: Joeldson Habert";
+  return `<div class="mig-foto"><button type="button" aria-label="Ampliar foto de ${esc(a[0])}" title="${esc(credito)}" data-u="${esc(f[0])}" data-n="${esc(a[0])}" data-c="${esc(credito)}" onclick="migFotoAmpliar(this)"><span class="ph"><img src="${esc(f[0])}" alt="${esc(a[0])}" loading="lazy" onerror="this.closest('.mig-foto').remove()"></span></button><div class="mig-cred">${esc(credito)}</div></div>`;
+}
+function migFotoAmpliar(btn){
+  const url=btn.dataset.u||"",grande=url.replace("/330px-","/800px-"),im=$("lbi");
+  im.alt=btn.dataset.n||"";
+  im.onerror=()=>{if(im.src!==url)im.src=url};
+  im.src=grande;
+  $("lb-cap").innerHTML=`<b>${esc(btn.dataset.n||"")}</b><div class="sub">${esc(btn.dataset.c||"")}</div>`;
+  $("lb").classList.remove("hide");
+}
 function renderMig(){
   $("ms").innerHTML=MES.map((n,i)=>{const r=mesAves(i+1),c=new Set([...r.ida,...r.volta].map(a=>a[0])).size;return`<button class="${i+1===selM?"on":""}" onclick="selM=${i+1};renderMig()">${n.slice(0,3)}<small>${c} sp.</small></button>`}).join("");
   const r=mesAves(selM),region=cfg.uf==="RR"?"Referência sazonal geral para Roraima/norte da América do Sul.":`Os padrões disponíveis são referência regional do norte amazônico e não confirmam ocorrência em ${esc(cfg.uf)}.`;
-  const blk=(tt,arr)=>`<h2>${tt}</h2>`+(arr.length?arr.map(a=>`<div class="sp"><b>${esc(a[0])}</b> <i>${esc(a[1])}</i>${a[5]===1?' <span class="badge">austral</span>':a[5]===2?' <span class="badge">neártico</span>':''}<div class="sub">${EN[a[1]]?esc(EN[a[1]])+" · ":""}${esc(a[2])}</div>${a[6]?`<div class="sub"><a href="${esc(a[6])}" target="_blank" rel="noopener noreferrer">Fonte regional</a></div>`:""}</div>`).join(""):'<p class="sub">Nenhuma espécie em trânsito neste sentido.</p>');
+  const blk=(tt,arr)=>`<h2>${tt}</h2>`+(arr.length?arr.map(a=>`<div class="sp mig-sp">${migFotoHtml(a)}<div class="mig-txt"><b>${esc(a[0])}</b> <i>${esc(a[1])}</i>${a[5]===1?' <span class="badge">austral</span>':a[5]===2?' <span class="badge">neártico</span>':''}<div class="sub">${EN[a[1]]?esc(EN[a[1]])+" · ":""}${esc(a[2])}</div>${a[6]?`<div class="sub"><a href="${esc(a[6])}" target="_blank" rel="noopener noreferrer">Fonte regional</a></div>`:""}</div></div>`).join(""):'<p class="sub">Nenhuma espécie em trânsito neste sentido.</p>');
   $("mv").innerHTML=`<div class="soft-alert">${region} A época e a presença variam conforme ano, localidade, habitat e observações recentes; trate a lista como indicação, não como garantia.</div><h2 style="font-size:18px;text-transform:capitalize">${MES[selM-1]}</h2>`+blk("Ida: rumo ao sul",r.ida)+'<div style="height:14px"></div>'+blk("Volta: rumo ao norte",r.volta);
 }
 function tog(id){openId=openId===id?null:id;render()}
@@ -1451,7 +1492,7 @@ async function syncCatalog(){
   finally{syncing=false;if(btn)btn.disabled=false}
 }
 function zoom(im){if(!im.src)return;$("lbi").src=im.src;$("lb").classList.remove("hide")}
-function closeZoom(){$("lb").classList.add("hide");$("lbi").removeAttribute("src")}
+function closeZoom(){$("lb").classList.add("hide");$("lbi").removeAttribute("src");const c=$("lb-cap");if(c)c.innerHTML=""}
 document.addEventListener("click",e=>{const im=e.target.closest&&e.target.closest("img.obs-photo");if(im&&im.src)zoom(im)});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeZoom()});
 function renderRes(){
